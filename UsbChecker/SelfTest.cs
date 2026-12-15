@@ -68,6 +68,14 @@ public partial class MainWindow
         var t = new System.Text.StringBuilder();
         void Check(string what, bool ok) => t.AppendLine($"{(ok ? "PASS" : "FAIL")}  {what}");
         foreach (var d in _devices.Where(d => d.IsStorage)) t.AppendLine($"存储：{d.ShortName}：{string.Join("；", d.Volumes.Select(v => $"{v.Name} {v.Text}"))}　{d.LiveText}");
+        OnToggleExpand(this, new RoutedEventArgs());
+        await Task.Delay(300);
+        Shot((FrameworkElement)Content, "window-expanded.png");
+        Check("点一下全部展开", _byId.Values.All(n => n.Children.Count == 0 || n.IsExpanded));
+        OnToggleExpand(this, new RoutedEventArgs());
+        await Task.Delay(300);
+        Shot((FrameworkElement)Content, "window-collapsed.png");
+        Check("再点一下收起，集线器仍然展开", _byId.Values.All(n => n.IsExpanded == (n.IsHub || n.Parent == null)));
         if (_devices.FirstOrDefault(d => d.HasVolumes) is { } disk)
         {
             disk.IsSelected = true;

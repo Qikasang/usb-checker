@@ -515,8 +515,10 @@ public partial class MainWindow : Window
         if (IsLoaded) await RefreshAsync();
     }
 
-    void OnExpandAll(object sender, RoutedEventArgs e)
+    /// <summary>有没展开的就全部展开；已经全部展开就收起，只留控制器和集线器展开，和刚打开时一样。</summary>
+    void OnToggleExpand(object sender, RoutedEventArgs e)
     {
-        foreach (var n in _byId.Values) n.IsExpanded = true;
+        bool expand = _byId.Values.Any(n => n.Children.Count > 0 && !n.IsExpanded);
+        foreach (var n in _byId.Values) n.IsExpanded = expand || n.IsHub || n.Parent == null;
     }
 }
