@@ -60,6 +60,7 @@ jobs:
             mac-screen.png
             app.log
 
+  # 推送 v 开头的标签后直接公开发布。发布前先改好 .github/release-notes.md
   release:
     if: startsWith(github.ref, 'refs/tags/v')
     needs: [windows, mac]
@@ -67,11 +68,12 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with:
           pattern: UsbChecker-*
           merge-multiple: true
-      - run: gh release create "$TAG" UsbChecker-Windows.zip UsbChecker-Mac.zip --repo "$GITHUB_REPOSITORY" --title "USB Checker $TAG" --generate-notes --draft
+      - run: gh release create "$TAG" UsbChecker-Windows.zip UsbChecker-Mac.zip --repo "$GITHUB_REPOSITORY" --title "USB Checker $TAG" --notes-file .github/release-notes.md
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
