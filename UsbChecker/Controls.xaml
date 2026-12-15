@@ -1,0 +1,41 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:local="clr-namespace:UsbChecker">
+    <ResourceDictionary.MergedDictionaries>
+        <ResourceDictionary Source="Theme.xaml"/>
+    </ResourceDictionary.MergedDictionaries>
+
+    <!-- 设备图标方块，有输入时变成亮蓝色 -->
+    <DataTemplate x:Key="IconTile">
+        <Grid Width="32" Height="32">
+            <Border CornerRadius="9" Background="{Binding TileBrush}" Opacity="0.2"/>
+            <TextBlock Text="{Binding Icon}" FontFamily="{StaticResource IconFont}" FontSize="16" Foreground="{Binding TileBrush}"
+                       HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            <Grid Visibility="{Binding ShowGlow, Source={x:Static local:ViewOptions.Current}, Converter={StaticResource BoolToVis}}">
+                <Border CornerRadius="9" Background="{StaticResource Accent}" Opacity="{Binding Glow}"/>
+                <TextBlock Text="{Binding Icon}" FontFamily="{StaticResource IconFont}" FontSize="16" Foreground="#0B1018" Opacity="{Binding Glow}"
+                           HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Grid>
+        </Grid>
+    </DataTemplate>
+
+    <!-- 电池图形 + 文字 -->
+    <DataTemplate x:Key="Battery">
+        <StackPanel Orientation="Horizontal">
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,5,0"
+                        Visibility="{Binding HasBatteryLevel, Converter={StaticResource BoolToVis}}">
+                <Border Width="21" Height="11" CornerRadius="3" BorderBrush="#6F7990" BorderThickness="1" Padding="1">
+                    <Border x:Name="Fill" HorizontalAlignment="Left" Width="{Binding BatteryFill}" CornerRadius="1.5" Background="#5BD68A"/>
+                </Border>
+                <Border Width="2" Height="5" CornerRadius="0,1,1,0" Background="#6F7990"/>
+            </StackPanel>
+            <TextBlock x:Name="Label" Text="{Binding BatteryText}" FontSize="11.5" Foreground="{StaticResource Muted}" VerticalAlignment="Center"/>
+        </StackPanel>
+        <DataTemplate.Triggers>
+            <DataTrigger Binding="{Binding BatteryLow}" Value="True">
+                <Setter TargetName="Fill" Property="Background" Value="{StaticResource Danger}"/>
+                <Setter TargetName="Label" Property="Foreground" Value="{StaticResource Danger}"/>
+            </DataTrigger>
+        </DataTemplate.Triggers>
+    </DataTemplate>
+</ResourceDictionary>

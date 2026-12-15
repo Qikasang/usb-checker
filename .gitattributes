@@ -1,0 +1,7 @@
+* text=auto
+*.command text eol=lf
+*.swift text eol=lf
+*.plist text eol=lf
+*.png binary
+*.ico binary
+*.icns binary

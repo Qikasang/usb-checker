@@ -1,0 +1,6 @@
+bin/
+obj/
+dist/
+.vs/
+.DS_Store
+/screenshot-*.png

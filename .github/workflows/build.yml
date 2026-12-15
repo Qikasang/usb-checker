@@ -1,0 +1,71 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 8.0.x
+      - run: dotnet publish UsbChecker/UsbChecker.csproj -c Release -o out
+      - run: Compress-Archive out/UsbChecker.exe UsbChecker-Windows.zip
+      - uses: actions/upload-artifact@v7
+        with:
+          name: UsbChecker-Windows
+          path: UsbChecker-Windows.zip
+          if-no-files-found: error
+
+  mac:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: bash mac/build.command
+      - name: Package
+        run: ditto -c -k --keepParent "mac/dist/USB Checker.app" UsbChecker-Mac.zip
+      - name: Launch check
+        run: |
+          "mac/dist/USB Checker.app/Contents/MacOS/UsbChecker" > app.log 2>&1 &
+          PID=$!
+          sleep 10
+          screencapture -x mac-screen.png || true
+          if ! kill -0 "$PID"; then cat app.log; echo "程序启动后退出了"; exit 1; fi
+          kill "$PID"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: UsbChecker-Mac
+          path: UsbChecker-Mac.zip
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: mac-launch-check
+          path: |
+            mac-screen.png
+            app.log
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [windows, mac]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: UsbChecker-*
+          merge-multiple: true
+      - run: gh release create "$TAG" UsbChecker-Windows.zip UsbChecker-Mac.zip --repo "$GITHUB_REPOSITORY" --title "USB Checker $TAG" --generate-notes --draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
