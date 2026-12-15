@@ -1,0 +1,83 @@
+<img src="docs/logo.png" alt="logo" width="96">
+
+# USB Checker
+
+[简体中文](README.md) | **English** | [日本語](README.ja.md)
+
+![USB Checker](docs/main-en.png)
+
+See what is plugged into each USB port, live. Move the mouse or press a key and the icon of that device lights up. Runs on Windows and macOS. The interface is available in English, Chinese and Japanese.
+
+## Download
+
+Get the latest version from [Releases](../../releases):
+
+| System | File | How to open |
+| --- | --- | --- |
+| Windows 10 / 11 (64-bit) | `UsbChecker-Windows.zip` | Unzip and double-click `UsbChecker.exe`. No installation or administrator rights needed. |
+| macOS 13 or later | `UsbChecker-Mac.zip` | Unzip and double-click USB Checker. |
+
+The app has no code-signing certificate, so your system will warn you the first time:
+
+- **Windows**: when "Windows protected your PC" appears, click "More info", then "Run anyway".
+- **macOS**: double-click once. After it is blocked, go to System Settings → Privacy & Security and click "Open Anyway" near the bottom. macOS then asks for Input Monitoring permission, which the lighting icons depend on. Allow it and reopen the app.
+
+## Features
+
+| | Windows | macOS |
+| --- | :---: | :---: |
+| USB device tree, vendor, link speed, port number | ✓ | ✓ |
+| Refreshes when devices are plugged in or removed | ✓ | ✓ |
+| Icon lights up on input, inputs per second | ✓ | ✓ |
+| Live traffic, and how a hub's traffic is split between its devices | ✓ | Without audio devices |
+| Read/write speed and free space of USB drives and SD cards | ✓ | ✓ |
+| Resizable sidebar docked to the screen edge, with a lock against accidental clicks | ✓ | ✓ |
+| Choose which devices and details to show | ✓ | ✓ |
+| English, Chinese and Japanese interface | ✓ | ✓ |
+| Give devices your own names | ✓ | ✓ |
+| Battery level of Logitech wireless devices | ✓ | ✓ |
+| Battery level of Bluetooth devices | ✓ | Apple keyboards and mice only |
+| Free ports, transfer endpoints, polling interval | ✓ | Not yet |
+
+The macOS version is new and has not been tested much. Please open an issue if something goes wrong.
+
+**Sidebar**: click "Sidebar" or minimize the window. After you click the lock icon, mouse clicks pass straight through the sidebar. Hold the lock icon for about 0.6 seconds to unlock. Drag the inner edge, bottom edge or lower corner to resize it, and double-click there to restore the default size. The dash button hides the sidebar to the background. To bring it back, click the tray icon on Windows, or choose "Show sidebar" from the menu bar icon on macOS.
+
+**Changing the language**: click the globe button at the top right of the main window. By default the app follows your system language.
+
+**Renaming a device**: select it in the main window and type in the "Custom name" box on the right. The change applies immediately, and clearing the box restores the original name. Two devices of exactly the same model share one name.
+
+<img src="docs/sidebar-en.png" alt="Sidebar" width="260">
+
+## Privacy
+
+The app does not connect to the internet. It only counts how many inputs each device sends. It does not read or record which keys you press. Logitech battery levels come from read-only queries that do not change device settings.
+
+## Known limits
+
+- Live traffic is an estimate based on the data of keyboards, mice, USB drives and audio devices, without USB protocol overhead. Cameras, network adapters and Bluetooth cannot be measured.
+- The polling interval is the theoretical minimum latency, not a measured one.
+- Apart from Logitech, 2.4 GHz receivers use private protocols, so their battery level cannot be read.
+- SD cards are shown only in a USB card reader. Some built-in laptop readers do not use USB and will not appear.
+
+## Build it yourself
+
+Windows (needs the .NET 8 SDK):
+
+```powershell
+dotnet publish UsbChecker/UsbChecker.csproj -c Release -o dist
+```
+
+macOS (needs the Xcode Command Line Tools):
+
+```bash
+bash mac/build.command
+```
+
+To troubleshoot on Windows, `UsbChecker.exe --dump <folder>` writes the device tree, window screenshots and self-test results to that folder and exits.
+
+Translations live in [lang/strings.json](lang/strings.json) and are shared by both versions. Improvements are welcome.
+
+## License
+
+[MIT](LICENSE) © 2026 petter Q
