@@ -45,7 +45,6 @@ public partial class SidebarWindow : Window
         Closing += (_, e) => { e.Cancel = true; OpenMain?.Invoke(); };
     }
 
-    internal IntPtr Handle => _hwnd;
     internal bool IsLocked => _settings.Locked;
 
     protected override void OnSourceInitialized(EventArgs e)

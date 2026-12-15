@@ -1,0 +1,233 @@
+using System.IO;
+using System.Windows;
+using System.Windows.Threading;
+
+namespace UsbChecker;
+
+/// <summary>自检：UsbChecker.exe --dump 目录。逐项检查功能，写出设备树、窗口截图和结果后退出。平时不会运行。</summary>
+public partial class MainWindow
+{
+    /// <summary>第一次扫描完成后调用，命令行没有 --dump 时什么都不做。</summary>
+    void StartSelfTest(EnumResult res)
+    {
+        var args = Environment.GetCommandLineArgs();
+        int di = Array.IndexOf(args, "--dump");
+        if (di >= 0 && di + 1 < args.Length && !_dumped)
+        {
+            _dumped = true;
+            string dir = args[di + 1];
+            Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, () => Dump(dir, res));
+        }
+    }
+
+    bool _dumped;
+
+    static IEnumerable<System.Windows.Controls.TextBlock> Texts(DependencyObject root)
+    {
+        for (int i = 0; i < System.Windows.Media.VisualTreeHelper.GetChildrenCount(root); i++)
+        {
+            var c = System.Windows.Media.VisualTreeHelper.GetChild(root, i);
+            if (c is System.Windows.Controls.TextBlock t) yield return t;
+            foreach (var x in Texts(c)) yield return x;
+        }
+    }
+
+    async void Dump(string dir, EnumResult res)
+    {
+        Directory.CreateDirectory(dir);
+        var sb = new System.Text.StringBuilder();
+        void W(DeviceNode n, int d)
+        {
+            sb.Append(new string(' ', d * 2)).Append(n.Name);
+            if (n.Detail.Length > 0) sb.Append("  [").Append(n.Detail).Append(']');
+            sb.AppendLine();
+            foreach (var e in n.Endpoints) sb.Append(new string(' ', d * 2 + 4)).AppendLine(e);
+            foreach (var c in n.Children) W(c, d + 1);
+        }
+        foreach (var r in res.Roots) W(r, 0);
+        sb.AppendLine($"raw input handles mapped: {res.ByRawHandle.Count}");
+        File.WriteAllText(Path.Combine(dir, "tree.txt"), sb.ToString());
+
+        await Task.Delay(4000); // 期间动鼠标可以在截图里看到闪烁
+        sb.Clear();
+        foreach (var n in _byId.Values.Where(n => n.TotalHits > 0 || n.IsLive)) sb.AppendLine($"{n.TotalHits,8}  {n.Name}  {n.LiveText}");
+        foreach (var (h, n) in _byHandle) sb.AppendLine($"每次上报 {RawInput.ReportLength(h),3} B  {n.Name}  {n.Key}");
+        File.WriteAllText(Path.Combine(dir, "hits.txt"), sb.ToString());
+
+        void Shot(FrameworkElement el, string file)
+        {
+            var rtb = new System.Windows.Media.Imaging.RenderTargetBitmap((int)el.ActualWidth * 2, (int)el.ActualHeight * 2, 192, 192, System.Windows.Media.PixelFormats.Pbgra32);
+            rtb.Render(el);
+            var enc = new System.Windows.Media.Imaging.PngBitmapEncoder();
+            enc.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(rtb));
+            using var fs = File.Create(Path.Combine(dir, file));
+            enc.Save(fs);
+        }
+        Shot((FrameworkElement)Content, "window.png");
+
+        var t = new System.Text.StringBuilder();
+        void Check(string what, bool ok) => t.AppendLine($"{(ok ? "PASS" : "FAIL")}  {what}");
+        foreach (var d in _devices.Where(d => d.IsStorage)) t.AppendLine($"存储：{d.ShortName}：{string.Join("；", d.Volumes.Select(v => $"{v.Name} {v.Text}"))}　{d.LiveText}");
+        if (_devices.FirstOrDefault(d => d.HasVolumes) is { } disk)
+        {
+            disk.IsSelected = true;
+            await Task.Delay(300);
+            Shot((FrameworkElement)Content, "window-disk.png");
+        }
+        // 分流比例：用假流量检查比例和排版，然后恢复
+        var hub = _byId.Values.Where(n => n.HasSplit).OrderByDescending(n => n.SplitItems.Count(c => c.Measurable)).First();
+        _rateTimer.Stop();
+        var fed = hub.SplitItems.Where(c => c.Measurable).Take(2).ToList();
+        foreach (var c in hub.SplitItems) { for (int i = 0; i < 12; i++) c.SetTraffic(0); }
+        for (int i = 0; i < 12; i++) { fed[0].SetTraffic(192000); if (fed.Count > 1) fed[1].SetTraffic(64000); }
+        hub.UpdateSplit();
+        Check($"分流比例合计 100%：{string.Join("，", hub.SplitItems.Select(c => $"{c.ShortName} {c.ShareText}"))}；{hub.SplitSummary}",
+            Math.Abs(hub.SplitItems.Sum(c => c.Share) - 1) < 0.001 && (fed.Count < 2 || Math.Abs(fed[0].Share - 0.75) < 0.01));
+        hub.IsSelected = true;
+        await Task.Delay(300);
+        Shot((FrameworkElement)Content, "window-split.png");
+        _rateTimer.Start();
+        t.AppendLine("能测流量的设备：" + string.Join("，", _devices.Where(d => d.Measurable).Select(d => d.ShortName)) + "；磁盘/声卡来源：" + string.Join("，", _traffic.Sources));
+        _devices.First(d => d.Shown && d.HasSpeed && !d.IsStorage).IsSelected = true; // 硬盘的实例 ID 里有序列号，不放进截图
+        await Task.Delay(300);
+        Shot((FrameworkElement)Content, "window-detail.png");
+        PickPopup.IsOpen = true;
+        await Task.Delay(400);
+        Shot(PickPanel, "picker.png");
+        PickPopup.IsOpen = false;
+
+        WindowState = WindowState.Minimized;
+        await Task.Delay(800);
+        Check("最小化后主窗口隐藏、侧边栏出现", !IsVisible && _sidebar.IsVisible);
+        var side = (FrameworkElement)_sidebar.Content;
+        Shot(side, "sidebar.png");
+        Check("未锁定时侧边栏能接到点击", _sidebar.HitAtItems());
+
+        // 逐个开关，看侧边栏里对应的内容是否出现/消失
+        int Visible(string text) => Texts(side).Count(x => x.IsVisible && x.Text.Contains(text));
+        _rateTimer.Stop();
+        var sample = _devices.First(d => d.Shown && d.HasSpeed);
+        var keepRate = sample.RateText; sample.RateText = "8000 次/秒"; sample.SetTraffic(512000); // 只为检查最长数字放不放得下
+        SetBattery(sample, true, 59, false, false);                    // 检查电池图形的排版
+        var opt = _settings.View;
+        opt.ShowSpeed = true; await Task.Delay(200);
+        Check("打开后显示连接速度和实时速率", Visible("Mbps") > 0 && Visible("500 KB/s · 8000 次/秒") > 0);
+        Shot(side, "sidebar-all.png");
+        opt.ShowRate = false; opt.ShowSpeed = false; opt.ShowBattery = false; opt.ShowGlow = false; opt.ShowStorage = false; await Task.Delay(200);
+        Check("关闭后速率、连接速度、电量都不显示", Visible("Mbps") + Visible("次/秒") + Visible("B/s") + Visible("离线") + Visible("%") + Visible("剩 ") == 0);
+        Shot(side, "sidebar-none.png");
+        opt.ShowRate = opt.ShowBattery = opt.ShowGlow = opt.ShowStorage = true;
+        sample.RateText = keepRate;
+        ApplyLogi();
+        _rateTimer.Start();
+
+        sample.CustomName = "改名测试";
+        await Task.Delay(200);
+        Check("改名后侧边栏马上显示新名字", Visible("改名测试") > 0);
+        await RefreshAsync();
+        await Task.Delay(200);
+        Check("重新扫描后仍然是新名字", Visible("改名测试") > 0);
+        ShowMain();
+        _devices.First(d => d.CustomName.Length > 0).IsSelected = true;
+        await Task.Delay(400);
+        Shot((FrameworkElement)Content, "window-renamed.png");
+        NameBox.Text = "";
+        await Task.Delay(200);
+        Check("清空输入框后恢复原名", _settings.Names.Count == 0 && _devices.All(d => d.ShortName != "改名测试"));
+        WindowState = WindowState.Minimized;
+        await Task.Delay(500);
+
+        Check("隐藏按钮能按到", _sidebar.HitAtHide());
+        _sidebar.PressHide();
+        await Task.Delay(200);
+        Check("点隐藏后主窗口和小窗都不在屏幕上", InBackground);
+        RestoreFromTray();
+        await Task.Delay(300);
+        Check("点托盘图标恢复小窗", _sidebar.IsVisible && !IsVisible);
+
+        Check("角上的拖拽点能按到", _sidebar.HitAtGrip());
+        double w0 = _sidebar.ActualWidth, h0 = _sidebar.ActualHeight, right0 = _sidebar.Left + w0, left0 = _sidebar.Left;
+        bool docked() => Math.Abs(_sidebar.Left - left0) < 1 || Math.Abs(_sidebar.Left + _sidebar.ActualWidth - right0) < 1;
+        double outward = _sidebar.Left > SystemParameters.PrimaryScreenWidth / 2 ? -1 : 1;
+        _sidebar.ResizeFrom(new Size(w0, h0), outward * 120, 60);
+        await Task.Delay(300);
+        Check($"拖大：{w0:0}x{h0:0} 变成 {_sidebar.ActualWidth:0}x{_sidebar.ActualHeight:0}，仍然贴边", Math.Abs(_sidebar.ActualWidth - w0 - 120) < 1 && Math.Abs(_sidebar.ActualHeight - h0 - 60) < 1 && docked());
+        Shot(side, "sidebar-large.png");
+        _sidebar.ResizeFrom(new Size(w0, h0), outward * -500, -120);
+        await Task.Delay(300);
+        Check($"拖小：有最小宽度，变成 {_sidebar.ActualWidth:0}x{_sidebar.ActualHeight:0}，仍然贴边", _sidebar.ActualWidth >= 189 && Math.Abs(_sidebar.ActualHeight - h0 + 120) < 1 && docked());
+        Shot(side, "sidebar-small.png");
+        _sidebar.ResetSize();
+        await Task.Delay(300);
+        Check($"双击恢复默认大小（{w0:0}x{h0:0}，恢复后 {_sidebar.ActualWidth:0}x{_sidebar.ActualHeight:0}）", Math.Abs(_sidebar.ActualWidth - w0) < 1 && Math.Abs(_sidebar.ActualHeight - h0) < 1);
+
+        _sidebar.SetLocked(true);
+        await Task.Delay(300);
+        Check("锁定后点击穿过设备列表", !_sidebar.HitAtItems());
+        Check("锁定后鼠标移到锁按钮上可以按到", _sidebar.HitAtLock());
+        await Task.Delay(300);
+        Shot(side, "sidebar-locked.png");
+        _sidebar.SetLocked(false);
+        Check("解锁后恢复点击", _sidebar.HitAtItems());
+
+        var victim = _devices.First(d => d.Shown && d.BluetoothDevNode == 0);
+        int before = _sidebar.Items.Items.Count;
+        victim.Shown = false;
+        Check($"取消勾选后从侧边栏消失（{victim.ShortName}）", _sidebar.Items.Items.Count < before && !_sidebar.Items.Items.Contains(victim));
+        Check("默认主窗口仍保留未勾选设备", victim.InTree);
+        _settings.HideInTree = true; UpdateShown();
+        Check("勾选后主窗口也隐藏", !victim.InTree);
+        await RefreshAsync();
+        Check("重新扫描后仍然记得选择", _devices.Where(d => d.PrefKey == victim.PrefKey).All(d => !d.Shown && !d.InTree));
+
+        ShowMain();
+        await Task.Delay(300);
+        Check("能从侧边栏回到主窗口", IsVisible && !_sidebar.IsVisible && WindowState == WindowState.Normal);
+
+        _settings.HideInTree = false;
+        _settings.Shown.Clear();
+        // 语言：每种都切一遍，检查译文齐全、英文界面没有残留中文、记住的设置不受影响
+        var prefs = _devices.Select(d => d.PrefKey).OrderBy(k => k, StringComparer.Ordinal).ToList();
+        var mouse = _devices.First(d => d.Shown && d.HasSpeed && !d.IsStorage).Key;
+        foreach (var code in new[] { "en", "ja", "zh" })
+        {
+            await SetLanguageAsync(code);
+            await Task.Delay(1500);
+            _byId[mouse].IsSelected = true;
+            await Task.Delay(300);
+            var seen = Texts((FrameworkElement)Content).Select(x => x.Text).ToList();
+            if (code != "zh") Shot((FrameworkElement)Content, $"window-{code}.png");
+            PickPopup.IsOpen = true;
+            await Task.Delay(400);
+            seen.AddRange(Texts(PickPanel).Select(x => x.Text));
+            if (code != "zh") Shot(PickPanel, $"picker-{code}.png");
+            PickPopup.IsOpen = false;
+            FillLanguages();
+            LangPopup.IsOpen = true;
+            await Task.Delay(400);
+            Shot(LangPanel, $"language-{code}.png");
+            LangPopup.IsOpen = false;
+            double width = Width;
+            Width = MinWidth;
+            await Task.Delay(300);
+            if (code != "zh") Shot((FrameworkElement)Content, $"window-narrow-{code}.png");
+            Width = width;
+            ShowSidebar();
+            await Task.Delay(500);
+            seen.AddRange(Texts(_sidebar).Select(x => x.Text));
+            if (code != "zh") Shot((FrameworkElement)_sidebar.Content, $"sidebar-{code}.png");
+            ShowMain();
+            foreach (var n in _byId.Values) seen.AddRange(n.Props.Select(p => p.Key + " " + p.Value).Concat(n.Endpoints).Append(n.Title).Append(n.Detail));
+            if (code == "en")
+            {
+                var left = seen.Where(x => System.Text.RegularExpressions.Regex.IsMatch(x, "[\u3000-\u9fff\uff00-\uffef]")).Distinct().ToList();
+                Check("英文界面没有残留中文" + (left.Count > 0 ? "：" + string.Join(" | ", left) : ""), left.Count == 0);
+            }
+            Check($"{code}：设备的身份标识不随语言变", prefs.SequenceEqual(_devices.Select(d => d.PrefKey).OrderBy(k => k, StringComparer.Ordinal)));
+        }
+        Check("所有文字都有译文" + string.Join(" | ", Lang.Missing.Keys), Lang.Missing.IsEmpty);
+        foreach (var r in _logi.Values) t.AppendLine(r.ToString());
+        File.WriteAllText(Path.Combine(dir, "selftest.txt"), t.ToString());
+        Close();
+    }
+}

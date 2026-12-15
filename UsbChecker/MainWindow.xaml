@@ -218,18 +218,7 @@
                                                     <TextBlock DockPanel.Dock="Right" Text="{Binding Text}" Foreground="{StaticResource Muted}" FontSize="11.5" Margin="10,0,0,0" VerticalAlignment="Center"/>
                                                     <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis"/>
                                                 </DockPanel>
-                                                <Grid Height="6" Margin="0,5,0,0">
-                                                    <Border Background="{StaticResource Card}" CornerRadius="3"/>
-                                                    <Border CornerRadius="3">
-                                                        <Border.Style>
-                                                            <Style TargetType="Border">
-                                                                <Setter Property="Background" Value="#5BD68A"/>
-                                                                <Style.Triggers><DataTrigger Binding="{Binding Low}" Value="True"><Setter Property="Background" Value="{StaticResource Danger}"/></DataTrigger></Style.Triggers>
-                                                            </Style>
-                                                        </Border.Style>
-                                                        <Border.RenderTransform><ScaleTransform ScaleX="{Binding UsedShare, Mode=OneWay}"/></Border.RenderTransform>
-                                                    </Border>
-                                                </Grid>
+                                                <ProgressBar Style="{StaticResource Bar}" Value="{Binding UsedShare, Mode=OneWay}" Foreground="{Binding BarBrush}"/>
                                             </StackPanel>
                                         </DataTemplate>
                                     </ItemsControl.ItemTemplate>
@@ -250,12 +239,7 @@
                                                     <TextBlock DockPanel.Dock="Right" Text="{Binding ShareText}" Foreground="{StaticResource Muted}" FontSize="11.5" Margin="10,0,0,0" VerticalAlignment="Center"/>
                                                     <TextBlock Text="{Binding ShortName}" TextTrimming="CharacterEllipsis"/>
                                                 </DockPanel>
-                                                <Grid Height="6" Margin="0,5,0,0">
-                                                    <Border Background="{StaticResource Card}" CornerRadius="3"/>
-                                                    <Border Background="{Binding TileBrush}" CornerRadius="3">
-                                                        <Border.RenderTransform><ScaleTransform ScaleX="{Binding Share}"/></Border.RenderTransform>
-                                                    </Border>
-                                                </Grid>
+                                                <ProgressBar Style="{StaticResource Bar}" Value="{Binding Share, Mode=OneWay}" Foreground="{Binding TileBrush}"/>
                                             </StackPanel>
                                         </DataTemplate>
                                     </ItemsControl.ItemTemplate>

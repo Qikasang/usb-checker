@@ -118,6 +118,10 @@ internal static class Cm
         return new Guid(b.AsSpan(0, 16));
     }
 
+    /// <summary>是不是一个完整的 USB 设备，而不是它的某个接口。</summary>
+    public static bool IsUsbDevice(string id) =>
+        id.StartsWith(@"USB\", StringComparison.OrdinalIgnoreCase) && !id.Contains("&MI_", StringComparison.OrdinalIgnoreCase);
+
     public static string[] GetInterfaces(Guid iface, string? deviceId)
     {
         if (CM_Get_Device_Interface_List_SizeW(out uint len, ref iface, deviceId, 0) != CR_SUCCESS || len <= 1)
@@ -143,6 +147,9 @@ internal static class Cm
 
 internal static class Kernel
 {
+    /// <summary>只查询信息，不申请读写权限，也不妨碍别的程序使用。</summary>
+    public static SafeFileHandle OpenForQuery(string path) => CreateFileW(path, 0, 3, IntPtr.Zero, OPEN_EXISTING, 0, IntPtr.Zero);
+
     public const uint GENERIC_WRITE = 0x40000000;
     public const uint FILE_SHARE_WRITE = 0x2;
     public const uint OPEN_EXISTING = 3;
@@ -155,6 +162,24 @@ internal static class Kernel
     public static extern bool DeviceIoControl(SafeFileHandle hDevice, uint dwIoControlCode,
         byte[] lpInBuffer, int nInBufferSize, byte[] lpOutBuffer, int nOutBufferSize,
         out int lpBytesReturned, IntPtr lpOverlapped);
+}
+
+/// <summary>HID 设备的用途和报文长度。</summary>
+internal static class Hid
+{
+    [DllImport("hid.dll")] static extern bool HidD_GetPreparsedData(SafeFileHandle h, out IntPtr data);
+    [DllImport("hid.dll")] static extern bool HidD_FreePreparsedData(IntPtr data);
+    [DllImport("hid.dll")] static extern int HidP_GetCaps(IntPtr data, [Out] ushort[] caps);
+
+    public static (ushort UsagePage, int InputLength, int OutputLength)? GetCaps(string path)
+    {
+        using var h = Kernel.OpenForQuery(path);
+        if (h.IsInvalid || !HidD_GetPreparsedData(h, out var data)) return null;
+        var caps = new ushort[32]; // HIDP_CAPS：Usage、UsagePage、InputReportByteLength、OutputReportByteLength……
+        int status = HidP_GetCaps(data, caps);
+        HidD_FreePreparsedData(data);
+        return status == 0x00110000 ? (caps[1], caps[2], caps[3]) : null; // HIDP_STATUS_SUCCESS
+    }
 }
 
 /// <summary>Raw Input：系统级接收鼠标/键盘/手柄等 HID 输入（只读包头，不读按键内容）。</summary>
@@ -229,7 +254,7 @@ internal static class RawInput
     /// <summary>这个输入设备一次上报多少字节。</summary>
     public static int ReportLength(IntPtr hDevice)
     {
-        if (!Lengths.TryGetValue(hDevice, out int n)) Lengths[hDevice] = n = HidReport.InputLength(GetDevicePath(hDevice));
+        if (!Lengths.TryGetValue(hDevice, out int n)) Lengths[hDevice] = n = GetDevicePath(hDevice) is { } path ? Hid.GetCaps(path)?.InputLength ?? 0 : 0;
         return n;
     }
     /// <summary>句柄可能被新设备重用，重新扫描时清掉。</summary>

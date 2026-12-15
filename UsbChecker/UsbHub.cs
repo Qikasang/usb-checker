@@ -30,7 +30,7 @@ internal sealed class PortInfo
     public byte Speed;            // 0 低速 1 全速 2 高速 3 超高速
     public bool SuperSpeedPlus;
     public bool IsHub;
-    public ushort Vid, Pid, BcdUsb;
+    public ushort BcdUsb;
     public List<EndpointInfo> Endpoints = new();
     public bool UserConnectable = true;
     public bool TypeC;
@@ -81,8 +81,6 @@ internal static class UsbHub
         if (Ioctl(h, IOCTL_USB_GET_NODE_CONNECTION_INFORMATION_EX, buf))
         {
             p.BcdUsb = BitConverter.ToUInt16(buf, 6);
-            p.Vid = BitConverter.ToUInt16(buf, 12);
-            p.Pid = BitConverter.ToUInt16(buf, 14);
             p.Speed = buf[23];
             p.IsHub = buf[24] != 0;
             int pipes = (int)Math.Min(BitConverter.ToUInt32(buf, 27), maxPipes);

@@ -46,7 +46,7 @@ internal sealed class Traffic
         var activity = new Dictionary<string, (long, long)>(StringComparer.OrdinalIgnoreCase);
         foreach (var d in _disks)
         {
-            using var h = OpenForQuery(d.Path);
+            using var h = Kernel.OpenForQuery(d.Path);
             if (h.IsInvalid || ReadDisk(h) is not { } now) continue;
             if (d.Read >= 0)
             {
@@ -83,8 +83,6 @@ internal sealed class Traffic
         Sources = _disks.Select(d => d.Key).Concat(_audio.Select(a => a.Key)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
     }
 
-    internal static SafeFileHandle OpenForQuery(string path) => Kernel.CreateFileW(path, 0, 3, IntPtr.Zero, Kernel.OPEN_EXISTING, 0, IntPtr.Zero);
-
     // ---- 容量 ----
 
     const uint IOCTL_STORAGE_GET_DEVICE_NUMBER = 0x2D1080;
@@ -111,7 +109,7 @@ internal sealed class Traffic
 
     static long? DeviceNumber(string path)
     {
-        using var h = OpenForQuery(path);
+        using var h = Kernel.OpenForQuery(path);
         var buf = new byte[12]; // STORAGE_DEVICE_NUMBER：类型、编号、分区
         return !h.IsInvalid && Kernel.DeviceIoControl(h, IOCTL_STORAGE_GET_DEVICE_NUMBER, Array.Empty<byte>(), 0, buf, buf.Length, out _, IntPtr.Zero)
             ? ((long)BitConverter.ToInt32(buf, 0) << 32) | BitConverter.ToUInt32(buf, 4) : null;
@@ -229,23 +227,4 @@ internal sealed class Traffic
 
     [ComImport, Guid("F4B1A599-7266-4319-A8CA-E70ACB11E8CD"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     interface IAudioSessionControl { [PreserveSig] int GetState(out int state); }
-}
-
-/// <summary>HID 设备一次上报有多少字节。</summary>
-internal static class HidReport
-{
-    [DllImport("hid.dll")] static extern bool HidD_GetPreparsedData(SafeFileHandle h, out IntPtr data);
-    [DllImport("hid.dll")] static extern bool HidD_FreePreparsedData(IntPtr data);
-    [DllImport("hid.dll")] static extern int HidP_GetCaps(IntPtr data, [Out] ushort[] caps);
-
-    public static int InputLength(string? path)
-    {
-        if (path == null) return 0;
-        using var h = Traffic.OpenForQuery(path);
-        if (h.IsInvalid || !HidD_GetPreparsedData(h, out var data)) return 0;
-        var caps = new ushort[32]; // HIDP_CAPS：Usage、UsagePage、InputReportByteLength……
-        int ok = HidP_GetCaps(data, caps);
-        HidD_FreePreparsedData(data);
-        return ok == 0x00110000 ? caps[2] : 0;
-    }
 }

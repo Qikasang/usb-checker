@@ -10,6 +10,11 @@ on:
 permissions:
   contents: read
 
+# 同一个分支连续推送时，只编译最新的
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   windows:
     runs-on: windows-latest

@@ -5,7 +5,6 @@
     <SolidColorBrush x:Key="Bg" Color="#0F1117"/>
     <SolidColorBrush x:Key="Panel" Color="#171A22"/>
     <SolidColorBrush x:Key="Card" Color="#1E222C"/>
-    <SolidColorBrush x:Key="Hover" Color="#262B37"/>
     <SolidColorBrush x:Key="Line" Color="#282D39"/>
     <SolidColorBrush x:Key="Text" Color="#EEF0F5"/>
     <SolidColorBrush x:Key="Muted" Color="#929BB0"/>
@@ -163,6 +162,24 @@
         <Setter Property="Margin" Value="6,0,0,0"/>
         <Setter Property="Background" Value="{StaticResource Card}"/>
         <Setter Property="VerticalAlignment" Value="Center"/>
+    </Style>
+
+    <!-- 占比横条，Value 是 0 到 1 -->
+    <Style x:Key="Bar" TargetType="ProgressBar">
+        <Setter Property="Maximum" Value="1"/>
+        <Setter Property="Height" Value="6"/>
+        <Setter Property="Margin" Value="0,5,0,0"/>
+        <Setter Property="Background" Value="#2B313E"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ProgressBar">
+                    <Grid>
+                        <Border x:Name="PART_Track" Background="{TemplateBinding Background}" CornerRadius="3"/>
+                        <Border x:Name="PART_Indicator" Background="{TemplateBinding Foreground}" CornerRadius="3" HorizontalAlignment="Left"/>
+                    </Grid>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
     </Style>
 
     <!-- 只读可复制文本 -->

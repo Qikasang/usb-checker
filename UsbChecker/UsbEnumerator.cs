@@ -48,9 +48,9 @@ internal static class UsbEnumerator
     static void Walk(uint dn, DeviceNode? parent, bool inUsb, EnumResult res, bool showEmpty)
     {
         string id = Cm.GetDeviceId(dn);
-        bool isController = false;
-        if (!inUsb && Cm.GetGuid(dn, Keys.ClassGuid) == UsbClass && !id.StartsWith(@"USB\", StringComparison.OrdinalIgnoreCase))
-            isController = true;
+        bool isUsb = id.StartsWith(@"USB\", StringComparison.OrdinalIgnoreCase);
+        bool isDevice = Cm.IsUsbDevice(id) && !id.Contains("ROOT_HUB", StringComparison.OrdinalIgnoreCase);
+        bool isController = !inUsb && !isUsb && Cm.GetGuid(dn, Keys.ClassGuid) == UsbClass;
 
         DeviceNode? me = null;
         if (inUsb || isController)
@@ -60,9 +60,7 @@ internal static class UsbEnumerator
             if (isController) me.IsExpanded = true;
             if (parent == null) res.Roots.Add(me); else parent.Children.Add(me);
             res.ById[id] = me;
-            if (id.StartsWith(@"USB\", StringComparison.OrdinalIgnoreCase) && !id.Contains("&MI_", StringComparison.OrdinalIgnoreCase)
-                && !id.Contains("ROOT_HUB", StringComparison.OrdinalIgnoreCase))
-                res.UsbDeviceCount++;
+            if (isDevice) res.UsbDeviceCount++;
         }
 
         if (Cm.CM_Get_Child(out uint child, dn, 0) == Cm.CR_SUCCESS)
@@ -75,12 +73,11 @@ internal static class UsbEnumerator
             }
         }
 
-        if (me != null && id.StartsWith(@"USB\", StringComparison.OrdinalIgnoreCase))
+        if (me != null && isUsb)
         {
             var hubPath = Cm.GetInterfaces(UsbHub.HubInterface, id).FirstOrDefault();
             if (hubPath != null) ApplyHub(me, hubPath, showEmpty);
-            else if (!id.Contains("&MI_", StringComparison.OrdinalIgnoreCase) && !id.Contains("LAMPARRAY", StringComparison.OrdinalIgnoreCase)
-                     && !id.Contains("ROOT_HUB", StringComparison.OrdinalIgnoreCase))
+            else if (isDevice && !id.Contains("LAMPARRAY", StringComparison.OrdinalIgnoreCase))
             {
                 var m = VidPid.Match(id);
                 // 用 VID:PID + 名字而不是实例 ID，换个口插还认得

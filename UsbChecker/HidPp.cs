@@ -1,5 +1,4 @@
 using System.IO;
-using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading.Channels;
 using Microsoft.Win32.SafeHandles;
@@ -17,32 +16,19 @@ internal static class HidPp
     const uint FILE_FLAG_OVERLAPPED = 0x40000000;
     static readonly Guid HidInterface = new("4d1e55b2-f16f-11cf-88cb-001111000030");
 
-    [StructLayout(LayoutKind.Sequential)]
-    struct HIDP_CAPS
-    {
-        public ushort Usage, UsagePage, InputLen, OutputLen, FeatureLen;
-        [MarshalAs(UnmanagedType.ByValArray, SizeConst = 27)] public ushort[] Rest;
-    }
-
-    [DllImport("hid.dll")] static extern bool HidD_GetPreparsedData(SafeFileHandle h, out IntPtr data);
-    [DllImport("hid.dll")] static extern bool HidD_FreePreparsedData(IntPtr data);
-    [DllImport("hid.dll")] static extern int HidP_GetCaps(IntPtr data, out HIDP_CAPS caps);
-
-    public static async Task<List<LogiReading>> ReadAllAsync(Action<string>? log = null)
+    public static async Task<List<LogiReading>> ReadAllAsync()
     {
         // 同一个 USB 设备的短报文(7 字节)和长报文(20 字节)通道是两个 HID 集合，按所属 USB 设备归组
         var groups = new Dictionary<string, (string? Short, string? Long)>(StringComparer.OrdinalIgnoreCase);
         foreach (var path in Cm.GetInterfaces(HidInterface, null))
         {
             if (!path.Contains("vid_046d", StringComparison.OrdinalIgnoreCase)) continue;
-            using var h = Open(path, 0);
-            if (h == null || !TryCaps(h, out var caps)) continue;
-            if (caps.UsagePage < 0xFF00) continue;
+            if (Hid.GetCaps(path) is not { UsagePage: >= 0xFF00 } caps) continue;
             var owner = FindUsbOwner(path);
             if (owner == null) continue;
             groups.TryGetValue(owner, out var g);
-            if (caps.InputLen == 7 && caps.OutputLen == 7) g.Short = path;
-            else if (caps.InputLen == 20 && caps.OutputLen == 20) g.Long = path;
+            if (caps is { InputLength: 7, OutputLength: 7 }) g.Short = path;
+            else if (caps is { InputLength: 20, OutputLength: 20 }) g.Long = path;
             else continue;
             groups[owner] = g;
         }
@@ -50,17 +36,13 @@ internal static class HidPp
         var result = new List<LogiReading>();
         foreach (var (owner, g) in groups)
         {
-            log?.Invoke($"{owner} short={g.Short != null} long={g.Long != null}");
             if (g.Long == null) continue;
             try
             {
-                using var link = new Link(g.Short, g.Long, log);
+                using var link = new Link(g.Short, g.Long);
                 await ReadOwner(link, owner, result);
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or OperationCanceledException)
-            {
-                log?.Invoke(ex.Message);
-            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or OperationCanceledException) { } // 读不到就不显示电量
         }
         return result;
     }
@@ -157,18 +139,10 @@ internal static class HidPp
         for (int depth = 0; depth < 8; depth++)
         {
             var id = Cm.GetDeviceId(dn);
-            if (id.StartsWith(@"USB\", StringComparison.OrdinalIgnoreCase) && !id.Contains("&MI_", StringComparison.OrdinalIgnoreCase)) return id;
+            if (Cm.IsUsbDevice(id)) return id;
             if (Cm.CM_Get_Parent(out dn, dn, 0) != Cm.CR_SUCCESS) return null;
         }
         return null;
-    }
-
-    static bool TryCaps(SafeFileHandle h, out HIDP_CAPS caps)
-    {
-        caps = default;
-        if (!HidD_GetPreparsedData(h, out var data)) return false;
-        try { return HidP_GetCaps(data, out caps) == 0x00110000; } // HIDP_STATUS_SUCCESS
-        finally { HidD_FreePreparsedData(data); }
     }
 
     static SafeFileHandle? Open(string path, uint access)
@@ -187,11 +161,9 @@ internal static class HidPp
         readonly FileStream _long;
         readonly Channel<byte[]> _inbox = Channel.CreateUnbounded<byte[]>();
         readonly CancellationTokenSource _cts = new();
-        readonly Action<string>? _log;
 
-        public Link(string? shortPath, string longPath, Action<string>? log)
+        public Link(string? shortPath, string longPath)
         {
-            _log = log;
             _long = OpenStream(longPath);
             try { _short = shortPath != null ? OpenStream(shortPath) : null; }
             catch { _long.Dispose(); throw; }
@@ -241,7 +213,7 @@ internal static class HidPp
                 while (true)
                 {
                     var r = await _inbox.Reader.ReadAsync(t.Token).ConfigureAwait(false);
-                    if (error(r)) { _log?.Invoke("  错误应答 " + Convert.ToHexString(r)); return null; }
+                    if (error(r)) return null;
                     if (ok(r)) return r;
                 }
             }

@@ -16,7 +16,8 @@ public sealed class PropLine
 public sealed record VolumeLine(string Name, long Total, long Free)
 {
     public double UsedShare => Total > 0 ? 1 - Free / (double)Total : 0;
-    public bool Low => Total > 0 && Free < Total * 0.1;
+    /// <summary>剩余不到一成时横条变红。</summary>
+    public Brush BarBrush => Free < Total * 0.1 ? Icons.Red : Icons.Green;
     public string Text => Lang.T("剩 {0} / 共 {1}", Size(Free), Size(Total));
 
     internal static string Size(long b) => b switch
@@ -39,21 +40,20 @@ internal static class Icons
     public const string Bluetooth = "";
     public const string Network = "";
     public const string Printer = "";
-    public const string Phone = "";
     public const string Chip = "";
     public const string Devices = "";
     public const string Wireless = "";
-    public const string Warning = "";
     public const string Hub = "\uE968";
 
     static Brush B(byte r, byte g, byte b) { var x = new SolidColorBrush(Color.FromRgb(r, g, b)); x.Freeze(); return x; }
-    static readonly Brush Blue = B(0x5A, 0xB0, 0xFF), Violet = B(0xB1, 0x8C, 0xFF), Green = B(0x5B, 0xD6, 0x8A), Orange = B(0xFF, 0xB0, 0x5C),
+    internal static readonly Brush Green = B(0x5B, 0xD6, 0x8A), Red = B(0xFF, 0x7A, 0x70);
+    static readonly Brush Blue = B(0x5A, 0xB0, 0xFF), Violet = B(0xB1, 0x8C, 0xFF), Orange = B(0xFF, 0xB0, 0x5C),
         Teal = B(0x4F, 0xD1, 0xC5), Pink = B(0xFF, 0x8F, 0xB8), Gray = B(0x9A, 0xA4, 0xB8);
 
     public static Brush ColorOf(string icon, bool hub) => hub ? Gray : icon switch
     {
         Mouse => Blue, Keyboard => Violet, Audio => Pink, Drive => Green, Camera => Orange, Game => Orange,
-        Bluetooth => Blue, Network or Wireless or Phone => Teal, _ => Gray,
+        Bluetooth => Blue, Network or Wireless => Teal, _ => Gray,
     };
 }
 
@@ -88,12 +88,12 @@ public sealed class DeviceNode : INotifyPropertyChanged
     public string RateText
     {
         get => _rate;
-        set { if (_rate != value) { _rate = value; On(); On(nameof(HasRate)); On(nameof(RateOrDash)); } }
+        set { if (_rate != value) { _rate = value; On(); On(nameof(HasRate)); } }
     }
     public bool HasRate => _rate.Length > 0;
 
     long _total;
-    public long TotalHits { get => _total; private set { _total = value; } }
+    public long TotalHits => _total;
     public string TotalText => _total == 0 ? Lang.T("还没有收到输入") : Lang.T("累计 {0} 次输入事件", _total.ToString("N0"));
 
     // ---- 可选择显示的实体设备 ----
@@ -106,10 +106,8 @@ public sealed class DeviceNode : INotifyPropertyChanged
     public string SpeedOrDash => HasSpeed ? SpeedShort : "—";
     internal string PollText = "";
     public string PollOrDash => PollText.Length > 0 ? PollText : "—";
-    public string RateOrDash => HasRate ? RateText : "—";
     public bool HasDetail => Detail.Length > 0;
     public Brush TileBrush => Icons.ColorOf(Icon, IsHub);
-
 
     public bool IsDevice { get; internal set; }
     /// <summary>系统给的原始名字，不随界面语言变，用来记住用户的设置。</summary>

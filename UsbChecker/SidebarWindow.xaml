@@ -70,20 +70,8 @@
                                     <Grid Visibility="{Binding ShowStorage, Source={x:Static local:ViewOptions.Current}, Converter={StaticResource BoolToVis}}">
                                         <StackPanel Visibility="{Binding IsStorage, Converter={StaticResource BoolToVis}}">
                                             <TextBlock Text="{Binding StorageText}" FontSize="11" Foreground="{StaticResource Muted}" TextTrimming="CharacterEllipsis"/>
-                                            <Grid Visibility="{Binding HasVolumes, Converter={StaticResource BoolToVis}}" Margin="0,-1,4,0">
-                                                <Grid Height="4" Margin="0,5,0,0">
-                                                    <Border Background="#2B313E" CornerRadius="2"/>
-                                                    <Border CornerRadius="2">
-                                                        <Border.Style>
-                                                            <Style TargetType="Border">
-                                                                <Setter Property="Background" Value="#5BD68A"/>
-                                                                <Style.Triggers><DataTrigger Binding="{Binding StorageTotal.Low}" Value="True"><Setter Property="Background" Value="{StaticResource Danger}"/></DataTrigger></Style.Triggers>
-                                                            </Style>
-                                                        </Border.Style>
-                                                        <Border.RenderTransform><ScaleTransform ScaleX="{Binding StorageTotal.UsedShare, Mode=OneWay}"/></Border.RenderTransform>
-                                                    </Border>
-                                                </Grid>
-                                            </Grid>
+                                            <ProgressBar Style="{StaticResource Bar}" Height="4" Margin="0,4,4,0" Value="{Binding StorageTotal.UsedShare, Mode=OneWay}"
+                                                         Foreground="{Binding StorageTotal.BarBrush}" Visibility="{Binding HasVolumes, Converter={StaticResource BoolToVis}}"/>
                                         </StackPanel>
                                     </Grid>
                                     <Grid Visibility="{Binding ShowSpeed, Source={x:Static local:ViewOptions.Current}, Converter={StaticResource BoolToVis}}">
