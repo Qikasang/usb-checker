@@ -37,6 +37,7 @@ The app has no code-signing certificate, so your system will warn you the first 
 | Give devices your own names | ✓ | ✓ |
 | Battery level of Logitech wireless devices | ✓ | ✓ |
 | Battery level of Bluetooth devices | ✓ | Apple keyboards and mice only |
+| Mouse polling rate test: average, peak, steadiness | ✓ | Not yet |
 | Free ports, transfer endpoints, polling interval | ✓ | Not yet |
 
 The macOS version is new and has not been tested much. Please open an issue if something goes wrong.
@@ -56,6 +57,7 @@ The app does not connect to the internet. It only counts how many inputs each de
 ## Known limits
 
 - Live traffic is an estimate based on the data of keyboards, mice, USB drives and audio devices, without USB protocol overhead. Cameras, network adapters and Bluetooth cannot be measured.
+- While the app is in the background, Windows 11 limits high polling rate mice, so inputs per second stay at about 125. Keep the main window in front during a polling rate test.
 - The polling interval is the theoretical minimum latency, not a measured one.
 - Apart from Logitech, 2.4 GHz receivers use private protocols, so their battery level cannot be read.
 - SD cards are shown only in a USB card reader. Some built-in laptop readers do not use USB and will not appear.

@@ -104,8 +104,9 @@ public sealed class DeviceNode : INotifyPropertyChanged
     /// <summary>去掉「全速/高速」，只留最后的数字和单位，例如「12 Mbps」。</summary>
     public string SpeedShort => _speed.EndsWith("bps", StringComparison.Ordinal) ? string.Join(' ', _speed.Split(' ')[^2..]) : _speed;
     public string SpeedOrDash => HasSpeed ? SpeedShort : "—";
-    internal string PollText = "";
-    public string PollOrDash => PollText.Length > 0 ? PollText : "—";
+    /// <summary>设备自己声明的最高回报率，0 = 不知道。</summary>
+    internal double PollHz;
+    public string PollOrDash => PollHz > 0 ? $"{PollHz:0} Hz" : "—";
     public bool HasDetail => Detail.Length > 0;
     public Brush TileBrush => Icons.ColorOf(Icon, IsHub);
 
@@ -188,6 +189,30 @@ public sealed class DeviceNode : INotifyPropertyChanged
         }
     }
     internal double ReadRate, WriteRate;
+
+    // ---- 回报率测试 ----
+    public bool CanTestPoll => Icon == Icons.Mouse && Measurable;
+    string? _pollHint;
+    public string PollHint { get => _pollHint ?? Lang.T("点开始后，快速不停地画圈 5 秒。"); internal set { _pollHint = value; On(); } }
+    PollResult? _poll;
+    public bool HasPollResult => _poll != null;
+    public string PollAverage => $"{_poll?.Average:0} Hz";
+    public string PollPeak => $"{_poll?.Peak:0} Hz";
+    public string PollSteady => $"{_poll?.Steady * 100:0}%";
+
+    internal void SetPollResult(PollResult? r)
+    {
+        _poll = r;
+        _pollHint = null;
+        foreach (var name in new[] { nameof(HasPollResult), nameof(PollAverage), nameof(PollPeak), nameof(PollSteady), nameof(PollHint) }) On(name);
+        if (r == null) return;
+        // 接收器下面的子设备自己没有声明，用所在 USB 设备的
+        double limit = 0;
+        for (var n = this; n != null && limit == 0; n = n.Parent) limit = n.PollHz;
+        PollHint = limit == 0 ? Lang.T("设备没有声明上限，可以和包装上写的对比。")
+            : r.Peak >= limit * 0.9 ? Lang.T("达到了设备声明的上限 {0} Hz。", limit)
+            : Lang.T("没到设备声明的上限 {0} Hz。可能是动得不够快，或者鼠标驱动里设了较低的回报率。", limit);
+    }
 
     // ---- 容量 ----
     public IReadOnlyList<VolumeLine> Volumes { get; private set; } = Array.Empty<VolumeLine>();

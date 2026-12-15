@@ -259,7 +259,7 @@ internal static class UsbEnumerator
         if (bestPeriod < double.MaxValue && !p.IsHub)
         {
             double hz = 1_000_000 / bestPeriod;
-            n.PollText = $"{hz:0} Hz";
+            n.PollHz = hz;
             n.Props.Add(new(Lang.T("最快轮询"), Lang.T("{0}，即每秒最多 {1} 次上报（理论最低延迟）", UsbHub.FormatPeriod(bestPeriod), hz.ToString("0"))));
         }
     }

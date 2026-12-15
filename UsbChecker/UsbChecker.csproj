@@ -11,7 +11,7 @@
     <AssemblyName>UsbChecker</AssemblyName>
     <RootNamespace>UsbChecker</RootNamespace>
     <Product>USB Checker</Product>
-    <Version>0.6.1</Version>
+    <Version>0.7.0</Version>
     <ApplicationIcon>app.ico</ApplicationIcon>
 
     <!-- 发布成一个双击即用的 exe：自带运行时，不需要另装 .NET -->

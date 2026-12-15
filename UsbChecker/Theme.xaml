@@ -164,6 +164,24 @@
         <Setter Property="VerticalAlignment" Value="Center"/>
     </Style>
 
+    <!-- 详情里的小卡片：Tag 是标题，Content 是数值 -->
+    <Style x:Key="Stat" TargetType="ContentControl">
+        <Setter Property="Focusable" Value="False"/>
+        <Setter Property="Foreground" Value="{StaticResource Text}"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ContentControl">
+                    <Border Background="{StaticResource Card}" CornerRadius="12" Padding="14,11" Margin="4,0">
+                        <StackPanel>
+                            <TextBlock Text="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}" FontSize="11.5" Foreground="{StaticResource Muted}"/>
+                            <TextBlock Text="{Binding Content, RelativeSource={RelativeSource TemplatedParent}}" FontSize="15" FontWeight="SemiBold" Margin="0,4,0,0" TextTrimming="CharacterEllipsis"/>
+                        </StackPanel>
+                    </Border>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
     <!-- 占比横条，Value 是 0 到 1 -->
     <Style x:Key="Bar" TargetType="ProgressBar">
         <Setter Property="Maximum" Value="1"/>

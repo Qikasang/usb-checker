@@ -168,26 +168,24 @@
                             </DockPanel>
 
                             <UniformGrid Rows="1" Margin="-4,18,-4,0">
-                                <Border Background="{StaticResource Card}" CornerRadius="12" Padding="14,11" Margin="4,0">
-                                    <StackPanel>
-                                        <TextBlock Text="{local:T '连接速度'}" FontSize="11.5" Foreground="{StaticResource Muted}"/>
-                                        <TextBlock Text="{Binding SpeedOrDash}" FontSize="15" FontWeight="SemiBold" Margin="0,4,0,0" TextTrimming="CharacterEllipsis"/>
-                                    </StackPanel>
-                                </Border>
-                                <Border Background="{StaticResource Card}" CornerRadius="12" Padding="14,11" Margin="4,0">
-                                    <StackPanel>
-                                        <TextBlock Text="{local:T '最高轮询'}" FontSize="11.5" Foreground="{StaticResource Muted}"/>
-                                        <TextBlock Text="{Binding PollOrDash}" FontSize="15" FontWeight="SemiBold" Margin="0,4,0,0" TextTrimming="CharacterEllipsis"/>
-                                    </StackPanel>
-                                </Border>
-                                <Border Background="{StaticResource Card}" CornerRadius="12" Padding="14,11" Margin="4,0">
-                                    <StackPanel>
-                                        <TextBlock Text="{local:T '实时流量'}" FontSize="11.5" Foreground="{StaticResource Muted}"/>
-                                        <TextBlock Text="{Binding DataOrDash}" FontSize="15" FontWeight="SemiBold" Foreground="{StaticResource Accent}" Margin="0,4,0,0" TextTrimming="CharacterEllipsis"/>
-                                    </StackPanel>
-                                </Border>
+                                <ContentControl Style="{StaticResource Stat}" Tag="{local:T '连接速度'}" Content="{Binding SpeedOrDash}"/>
+                                <ContentControl Style="{StaticResource Stat}" Tag="{local:T '最高轮询'}" Content="{Binding PollOrDash}"/>
+                                <ContentControl Style="{StaticResource Stat}" Tag="{local:T '实时流量'}" Content="{Binding DataOrDash}" Foreground="{StaticResource Accent}"/>
                             </UniformGrid>
                             <TextBlock Text="{Binding TotalText}" Foreground="{StaticResource Muted}" FontSize="11.5" Margin="2,8,0,0"/>
+
+                            <StackPanel Margin="0,18,0,0" Visibility="{Binding CanTestPoll, Converter={StaticResource BoolToVis}}">
+                                <DockPanel>
+                                    <Button x:Name="BtnPoll" DockPanel.Dock="Right" Content="{local:T '开始测试'}" Click="OnPollTest"/>
+                                    <TextBlock Text="{local:T '测回报率'}" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                </DockPanel>
+                                <TextBlock Text="{Binding PollHint}" Foreground="{StaticResource Muted}" FontSize="11.5" TextWrapping="Wrap" Margin="2,6,0,0"/>
+                                <UniformGrid Rows="1" Margin="-4,10,-4,0" Visibility="{Binding HasPollResult, Converter={StaticResource BoolToVis}}">
+                                    <ContentControl Style="{StaticResource Stat}" Tag="{local:T '平均'}" Content="{Binding PollAverage}"/>
+                                    <ContentControl Style="{StaticResource Stat}" Tag="{local:T '最高'}" Content="{Binding PollPeak}"/>
+                                    <ContentControl Style="{StaticResource Stat}" Tag="{local:T '稳定程度'}" Content="{Binding PollSteady}" ToolTip="{local:T '有多少时间保持在最高值的 90% 以上'}"/>
+                                </UniformGrid>
+                            </StackPanel>
 
                             <StackPanel Margin="0,18,0,0" Visibility="{Binding CanRename, Converter={StaticResource BoolToVis}}">
                                 <TextBlock Text="{local:T '自定义名称'}" FontWeight="SemiBold" Margin="0,0,0,8"/>

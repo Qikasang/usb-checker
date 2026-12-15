@@ -213,16 +213,23 @@ internal static class RawInput
     [DllImport("user32.dll")]
     static extern uint GetRawInputDeviceList([Out] RAWINPUTDEVICELIST[]? pRawInputDeviceList, ref uint puiNumDevices, uint cbSize);
 
+    static readonly (ushort page, ushort usage) Mouse = (0x01, 0x02);
+
+    /// <summary>只把鼠标输入改发到这个窗口。一个程序里同一类设备只能有一个窗口接收。</summary>
+    public static bool RegisterMouse(IntPtr hwnd) => Register(hwnd, Mouse);
+
     public static bool Register(IntPtr hwnd)
     {
-        (ushort page, ushort usage)[] wanted =
-        {
-            (0x01, 0x02), // 鼠标
+        return Register(hwnd,
+            Mouse,
             (0x01, 0x06), // 键盘
             (0x01, 0x04), // 摇杆
             (0x01, 0x05), // 手柄
-            (0x0C, 0x01), // 多媒体键（音量等）
-        };
+            (0x0C, 0x01)); // 多媒体键（音量等）
+    }
+
+    static bool Register(IntPtr hwnd, params (ushort page, ushort usage)[] wanted)
+    {
         var arr = wanted.Select(w => new RAWINPUTDEVICE
         {
             usUsagePage = w.page, usUsage = w.usage,

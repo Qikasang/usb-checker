@@ -6,9 +6,9 @@ See what is on every USB port, live: link speed, polling rate, traffic, battery 
 
 **这一版的改动 / What's new / 変更点**
 
-- Windows：「展开全部」按钮可以再点一下收起
-- Windows: the "Expand all" button now also collapses the list
-- Windows：「すべて展開」ボタンで折りたたみもできるようになりました
+- Windows：新增鼠标回报率测试，显示平均值、最高值和稳定程度
+- Windows: new mouse polling rate test with average, peak and steadiness
+- Windows：マウスのポーリングレート測定を追加（平均、最高、安定度）
 
 **下载 / Download / ダウンロード**
 

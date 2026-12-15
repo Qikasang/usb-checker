@@ -22,6 +22,22 @@ public partial class MainWindow
 
     bool _dumped;
 
+    /// <summary>按固定频率模拟鼠标上报（位移为 0，指针不会动），检查回报率测试会不会漏数。</summary>
+    static int SimulateMouse(int hz, CancellationToken stop)
+    {
+        var input = new byte[40]; // INPUT：类型 0 = 鼠标，第 20 字节是标志，1 = 移动
+        input[20] = 1;
+        double step = System.Diagnostics.Stopwatch.Frequency / (double)hz, next = System.Diagnostics.Stopwatch.GetTimestamp();
+        int sent = 0;
+        for (; !stop.IsCancellationRequested; next += step, sent++)
+        {
+            while (System.Diagnostics.Stopwatch.GetTimestamp() < next) Thread.SpinWait(20);
+            SendInput(1, input, input.Length);
+        }
+        return sent;
+    }
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern uint SendInput(uint count, byte[] inputs, int size);
+
     static IEnumerable<System.Windows.Controls.TextBlock> Texts(DependencyObject root)
     {
         for (int i = 0; i < System.Windows.Media.VisualTreeHelper.GetChildrenCount(root); i++)
@@ -68,6 +84,29 @@ public partial class MainWindow
         var t = new System.Text.StringBuilder();
         void Check(string what, bool ok) => t.AppendLine($"{(ok ? "PASS" : "FAIL")}  {what}");
         foreach (var d in _devices.Where(d => d.IsStorage)) t.AppendLine($"存储：{d.ShortName}：{string.Join("；", d.Volumes.Select(v => $"{v.Name} {v.Text}"))}　{d.LiveText}");
+        foreach (int hz in new[] { 1000, 8000 })
+        {
+            using var stop = new CancellationTokenSource();
+            var sender = Task.Run(() => SimulateMouse(hz, stop.Token));
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            PollResult? r = null;
+            bool interrupted = false;
+            Activate();
+            try { r = await MeasurePollAsync(h => h == IntPtr.Zero, _ => { }); }
+            catch (OperationCanceledException) { interrupted = true; }
+            stop.Cancel();
+            double real = await sender / watch.Elapsed.TotalSeconds;
+            if (interrupted) t.AppendLine($"跳过：测 {hz} Hz 时窗口不在最前面");
+            else Check($"回报率测试不漏数：模拟 {hz} Hz，实际发出 {real:0}，测得 {r}", r != null && Math.Abs(r.Average / real - 1) < 0.02);
+        }
+        int received = 0;
+        IntPtr Listen(IntPtr w, int msg, IntPtr wp, IntPtr lp, ref bool handled) { if (msg == RawInput.WM_INPUT) received++; return IntPtr.Zero; }
+        var source = (System.Windows.Interop.HwndSource)PresentationSource.FromVisual(this)!;
+        source.AddHook(Listen);
+        using (var stop = new CancellationTokenSource(300)) await Task.Run(() => SimulateMouse(100, stop.Token));
+        await Task.Delay(200);
+        source.RemoveHook(Listen);
+        Check($"测完回报率后主窗口继续收到鼠标输入（{received} 次）", received > 10);
         OnToggleExpand(this, new RoutedEventArgs());
         await Task.Delay(300);
         Shot((FrameworkElement)Content, "window-expanded.png");
@@ -202,8 +241,13 @@ public partial class MainWindow
             await SetLanguageAsync(code);
             await Task.Delay(1500);
             _byId[mouse].IsSelected = true;
+            _byId[mouse].SetPollResult(new PollResult(987.2, 1000, 0.95)); // 假结果，只看排版和文字
             await Task.Delay(300);
             var seen = Texts((FrameworkElement)Content).Select(x => x.Text).ToList();
+            Shot((FrameworkElement)Content, $"window-poll-{code}.png");
+            Check($"{code}：显示回报率结果", seen.Contains("987 Hz") && seen.Contains("95%"));
+            _byId[mouse].SetPollResult(null);
+            await Task.Delay(100);
             if (code != "zh") Shot((FrameworkElement)Content, $"window-{code}.png");
             PickPopup.IsOpen = true;
             await Task.Delay(400);

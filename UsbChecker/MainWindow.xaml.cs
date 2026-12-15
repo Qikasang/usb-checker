@@ -347,6 +347,32 @@ public partial class MainWindow : Window
         }
     }
 
+    async void OnPollTest(object sender, RoutedEventArgs e)
+    {
+        if (DetailPanel.DataContext is not DeviceNode node) return;
+        bool Below(DeviceNode? n) { while (n != null && n != node) n = n.Parent; return n != null; }
+        var handles = _byHandle.Where(p => Below(p.Value)).Select(p => p.Key).ToHashSet();
+        BtnPoll.IsEnabled = false;
+        node.SetPollResult(null);
+        node.PollHint = Lang.T("现在开始快速画圈…");
+        try
+        {
+            var result = await MeasurePollAsync(handles.Contains, hz => Dispatcher.BeginInvoke(() => node.PollHint = Lang.T("继续画圈… {0} Hz", hz)));
+            node = _byId.GetValueOrDefault(node.Key) ?? node; // 测试期间可能重新扫描过
+            if (result == null) node.PollHint = Lang.T("没有收到这个鼠标的移动，请再试一次。");
+            else node.SetPollResult(result);
+        }
+        catch (OperationCanceledException) { node.PollHint = Lang.T("测试中断了。测的时候要让这个窗口留在最前面，否则 Windows 会限制次数。"); }
+        finally { BtnPoll.IsEnabled = true; }
+    }
+
+    /// <summary>测试期间鼠标输入只发给测试线程，测完要接回主窗口，不然图标不再闪。</summary>
+    async Task<PollResult?> MeasurePollAsync(Func<IntPtr, bool> isTarget, Action<double> progress)
+    {
+        try { return await PollTest.RunAsync(isTarget, progress); }
+        finally { RawInput.RegisterMouse(new WindowInteropHelper(this).Handle); }
+    }
+
     void UpdateGlow()
     {
         if (_active.Count == 0) return;
