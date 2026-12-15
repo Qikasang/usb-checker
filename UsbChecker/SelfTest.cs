@@ -99,6 +99,17 @@ public partial class MainWindow
             if (interrupted) t.AppendLine($"跳过：测 {hz} Hz 时窗口不在最前面");
             else Check($"回报率测试不漏数：模拟 {hz} Hz，实际发出 {real:0}，测得 {r}", r != null && Math.Abs(r.Average / real - 1) < 0.02);
         }
+        // 等自动刷新（如果有）做完，结果应该还在
+        bool rescanning = _refreshDebounce.IsEnabled;
+        string tested = _devices.First(d => d.CanTestPoll).Key;
+        _byId[tested].SetPollResult(new PollResult(1000, 1000, 1));
+        await Task.Delay(1500);
+        Check("测完回报率不会触发重新扫描", !rescanning);
+        Check("测完 1.5 秒后结果还在", _byId[tested].HasPollResult);
+        await RefreshAsync();
+        Check("重新扫描后回报率结果还在", _byId[tested].HasPollResult);
+        _byId[tested].SetPollResult(null);
+
         int received = 0;
         IntPtr Listen(IntPtr w, int msg, IntPtr wp, IntPtr lp, ref bool handled) { if (msg == RawInput.WM_INPUT) received++; return IntPtr.Zero; }
         var source = (System.Windows.Interop.HwndSource)PresentationSource.FromVisual(this)!;

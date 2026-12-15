@@ -200,6 +200,9 @@ public sealed class DeviceNode : INotifyPropertyChanged
     public string PollPeak => $"{_poll?.Peak:0} Hz";
     public string PollSteady => $"{_poll?.Steady * 100:0}%";
 
+    /// <summary>重新扫描后节点是新建的，把测试结果接过来。</summary>
+    internal void KeepPollResult(DeviceNode old) { if (old._poll != null) SetPollResult(old._poll); }
+
     internal void SetPollResult(PollResult? r)
     {
         _poll = r;

@@ -215,12 +215,15 @@ internal static class RawInput
 
     static readonly (ushort page, ushort usage) Mouse = (0x01, 0x02);
 
-    /// <summary>只把鼠标输入改发到这个窗口。一个程序里同一类设备只能有一个窗口接收。</summary>
-    public static bool RegisterMouse(IntPtr hwnd) => Register(hwnd, Mouse);
+    /// <summary>
+    /// 只把鼠标输入改发到这个窗口。一个程序里同一类设备只能有一个窗口接收。
+    /// 不要设备插拔通知，否则每次注册 Windows 都会把现有鼠标重新通报一遍，引起重新扫描。插拔另有 WM_DEVICECHANGE。
+    /// </summary>
+    public static bool RegisterMouse(IntPtr hwnd) => Register(hwnd, RIDEV_INPUTSINK, Mouse);
 
     public static bool Register(IntPtr hwnd)
     {
-        return Register(hwnd,
+        return Register(hwnd, RIDEV_INPUTSINK | RIDEV_DEVNOTIFY,
             Mouse,
             (0x01, 0x06), // 键盘
             (0x01, 0x04), // 摇杆
@@ -228,12 +231,12 @@ internal static class RawInput
             (0x0C, 0x01)); // 多媒体键（音量等）
     }
 
-    static bool Register(IntPtr hwnd, params (ushort page, ushort usage)[] wanted)
+    static bool Register(IntPtr hwnd, uint flags, params (ushort page, ushort usage)[] wanted)
     {
         var arr = wanted.Select(w => new RAWINPUTDEVICE
         {
             usUsagePage = w.page, usUsage = w.usage,
-            dwFlags = RIDEV_INPUTSINK | RIDEV_DEVNOTIFY, hwndTarget = hwnd
+            dwFlags = flags, hwndTarget = hwnd
         }).ToArray();
         return RegisterRawInputDevices(arr, (uint)arr.Length, (uint)Marshal.SizeOf<RAWINPUTDEVICE>());
     }

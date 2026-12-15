@@ -479,11 +479,14 @@ public partial class MainWindow : Window
 
     void Apply(EnumResult res)
     {
-        var oldExpanded = _byId.ToDictionary(k => k.Key, v => v.Value.IsExpanded, StringComparer.OrdinalIgnoreCase);
         string? selectedKey = (Tree.SelectedItem as DeviceNode)?.Key;
 
         foreach (var n in res.ById.Values)
-            if (oldExpanded.TryGetValue(n.Key, out bool exp)) n.IsExpanded = exp;
+            if (_byId.TryGetValue(n.Key, out var old))
+            {
+                n.IsExpanded = old.IsExpanded;
+                n.KeepPollResult(old);
+            }
 
         _active.Clear();
         _unknownHandles.Clear();
