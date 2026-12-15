@@ -27,6 +27,7 @@ public partial class MainWindow : Window
     readonly DispatcherTimer _refreshDebounce;
     bool _refreshing, _refreshAgain;
     int _inputThisSecond;
+    readonly InputMonitor _input = new();
     readonly Traffic _traffic = new();
     bool _sampling;
     long _lastSample = Stopwatch.GetTimestamp(), _lastRates = Stopwatch.GetTimestamp();
@@ -46,7 +47,7 @@ public partial class MainWindow : Window
         Tree.ItemsSource = _roots;
 
         _glowTimer = new DispatcherTimer(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(30) };
-        _glowTimer.Tick += (_, _) => UpdateGlow();
+        _glowTimer.Tick += (_, _) => { TakeInput(); UpdateGlow(); };
         _rateTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         _rateTimer.Tick += async (_, _) => { UpdateRates(); await SampleTrafficAsync(); };
         _refreshDebounce = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(600) };
@@ -141,6 +142,13 @@ public partial class MainWindow : Window
         InputRateText.Text = "";
     }
 
+    /// <summary>开机自动启动时用：不弹主窗口，只显示侧边栏。</summary>
+    internal void StartInBackground()
+    {
+        new WindowInteropHelper(this).EnsureHandle();
+        ShowSidebar();
+    }
+
     void ShowSidebar()
     {
         PickPopup.IsOpen = false;
@@ -199,7 +207,18 @@ public partial class MainWindow : Window
 
     // ---- 选择显示哪些设备 ----
 
-    void OnPick(object sender, RoutedEventArgs e) => PickPopup.IsOpen = true;
+    void OnPick(object sender, RoutedEventArgs e)
+    {
+        ChkAutoStart.IsChecked = AutoStart.Enabled; // 用户可能在任务管理器里改过
+        PickPopup.IsOpen = true;
+    }
+
+    void OnAutoStart(object sender, RoutedEventArgs e)
+    {
+        try { AutoStart.Enabled = ChkAutoStart.IsChecked == true; }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or System.Security.SecurityException) { } // 被公司策略或安全软件拦住
+        ChkAutoStart.IsChecked = AutoStart.Enabled;
+    }
 
     void OnHideInTree(object sender, RoutedEventArgs e)
     {
@@ -291,12 +310,13 @@ public partial class MainWindow : Window
     protected override async void OnSourceInitialized(EventArgs e)
     {
         base.OnSourceInitialized(e);
-        var src = (HwndSource)PresentationSource.FromVisual(this)!;
+        var src = HwndSource.FromHwnd(new WindowInteropHelper(this).Handle)!; // 后台启动时窗口还没显示过，不能用 FromVisual
         src.AddHook(WndProc);
         int dark = 1, caption = 0x0017110F; // 标题栏用和窗口一样的深色（BGR）
         DwmSetWindowAttribute(src.Handle, 20, ref dark, 4);
         DwmSetWindowAttribute(src.Handle, 35, ref caption, 4);
-        if (!RawInput.Register(src.Handle))
+        _input.DevicesChanged += () => Dispatcher.BeginInvoke(ScheduleRefresh);
+        if (!await _input.StartAsync())
             StatusText.Text = Lang.T("Raw Input 注册失败，活动闪烁不可用");
         _glowTimer.Start();
         _rateTimer.Start();
@@ -306,44 +326,34 @@ public partial class MainWindow : Window
 
     IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
-        switch (msg)
-        {
-            case RawInput.WM_INPUT:
-                OnRawInput(lParam);
-                break; // 不标记 handled，让系统做默认清理
-            case RawInput.WM_INPUT_DEVICE_CHANGE:
-                ScheduleRefresh();
-                break;
-            case WM_DEVICECHANGE when wParam.ToInt32() == DBT_DEVNODES_CHANGED:
-                ScheduleRefresh();
-                break;
-        }
+        if (msg == WM_DEVICECHANGE && wParam.ToInt32() == DBT_DEVNODES_CHANGED) ScheduleRefresh();
         return IntPtr.Zero;
     }
 
-    void OnRawInput(IntPtr lParam)
+    /// <summary>把接收线程数到的次数记到设备和它上级的每一层。</summary>
+    void TakeInput()
     {
-        var h = RawInput.GetSourceDevice(lParam);
-        if (h == IntPtr.Zero) return;
-        _inputThisSecond++;
-
-        if (!_byHandle.TryGetValue(h, out var node))
+        foreach (var input in _input.Take())
         {
-            if (_unknownHandles.Contains(h)) return;
-            var inst = RawInput.GetInstanceId(h);
-            if (inst != null && _byId.TryGetValue(inst, out node)) _byHandle[h] = node;
-            else { _unknownHandles.Add(h); ScheduleRefresh(); return; }
-        }
+            if (!_byHandle.TryGetValue(input.Device, out var node))
+            {
+                if (input.Device == IntPtr.Zero || _unknownHandles.Contains(input.Device)) continue; // 0 = 软件模拟的输入
+                var inst = RawInput.GetInstanceId(input.Device);
+                if (inst != null && _byId.TryGetValue(inst, out node)) _byHandle[input.Device] = node;
+                else { _unknownHandles.Add(input.Device); ScheduleRefresh(); continue; }
+            }
 
-        long now = Stopwatch.GetTimestamp();
-        int bytes = RawInput.ReportLength(h);
-        for (var n = node; n != null; n = n.Parent)
-        {
-            n.Hit(now);
-            n.WindowBytes += bytes;
-            _active.Add(n);
-            // 离线的罗技设备突然有输入，说明刚开机，马上重读电量
-            if (n.LinkedName != null && !n.Online && DateTime.UtcNow - _lastLogiRead > TimeSpan.FromSeconds(3)) _ = ReadLogiAsync();
+            _inputThisSecond += input.Count;
+            int bytes = RawInput.ReportLength(input.Device) * input.Count;
+            var kind = RawInput.GetKind(input.Device);
+            for (var n = node; n != null; n = n.Parent)
+            {
+                n.Hit(input, kind);
+                n.WindowBytes += bytes;
+                _active.Add(n);
+                // 离线的罗技设备突然有输入，说明刚开机，马上重读电量
+                if (n.LinkedName != null && !n.Online && DateTime.UtcNow - _lastLogiRead > TimeSpan.FromSeconds(3)) _ = ReadLogiAsync();
+            }
         }
     }
 
@@ -354,23 +364,16 @@ public partial class MainWindow : Window
         var handles = _byHandle.Where(p => Below(p.Value)).Select(p => p.Key).ToHashSet();
         BtnPoll.IsEnabled = false;
         node.SetPollResult(null);
-        node.PollHint = Lang.T("现在开始快速画圈…");
+        node.PollHint = Lang.T("开始了，快速不停地动起来…");
         try
         {
-            var result = await MeasurePollAsync(handles.Contains, hz => Dispatcher.BeginInvoke(() => node.PollHint = Lang.T("继续画圈… {0} Hz", hz)));
+            var result = await PollTest.RunAsync(_input, handles, hz => node.PollHint = Lang.T("继续… {0} Hz", hz.ToString("0")));
             node = _byId.GetValueOrDefault(node.Key) ?? node; // 测试期间可能重新扫描过
-            if (result == null) node.PollHint = Lang.T("没有收到这个鼠标的移动，请再试一次。");
+            if (result == null) node.PollHint = Lang.T("没有收到这个设备的输入，请再试一次。");
             else node.SetPollResult(result);
         }
         catch (OperationCanceledException) { node.PollHint = Lang.T("测试中断了。测的时候要让这个窗口留在最前面，否则 Windows 会限制次数。"); }
         finally { BtnPoll.IsEnabled = true; }
-    }
-
-    /// <summary>测试期间鼠标输入只发给测试线程，测完要接回主窗口，不然图标不再闪。</summary>
-    async Task<PollResult?> MeasurePollAsync(Func<IntPtr, bool> isTarget, Action<double> progress)
-    {
-        try { return await PollTest.RunAsync(isTarget, progress); }
-        finally { RawInput.RegisterMouse(new WindowInteropHelper(this).Handle); }
     }
 
     void UpdateGlow()
@@ -439,11 +442,11 @@ public partial class MainWindow : Window
         long now = Stopwatch.GetTimestamp();
         double seconds = Math.Max(0.1, (now - _lastRates) / (double)Stopwatch.Frequency);
         _lastRates = now;
+        bool foreground = InputMonitor.InForeground();
         foreach (var n in _byId.Values)
         {
             int c = n.WindowCount;
-            n.WindowCount = 0;
-            n.RateText = c > 0 ? Lang.T("{0} 次/秒", c) : "";
+            n.UpdateRate(_settings.View.ShowPoll, foreground);
             if (c > 0) n.NotifyTotal();
             n.SetTraffic(n.WindowBytes / seconds);
             n.WindowBytes = 0;
@@ -492,7 +495,7 @@ public partial class MainWindow : Window
         _unknownHandles.Clear();
         _byId = res.ById;
         _byHandle = res.ByRawHandle;
-        RawInput.ForgetLengths();
+        RawInput.ForgetDevices();
         foreach (var n in _byHandle.Values) MarkMeasurable(n);
         foreach (var key in _traffic.Sources) MarkMeasurable(_byId.GetValueOrDefault(key));
         _traffic.Reset(_byId.Keys);

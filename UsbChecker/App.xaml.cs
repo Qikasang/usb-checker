@@ -24,5 +24,11 @@ public partial class App : Application
             ex.Handled = true;
         };
         base.OnStartup(e);
+
+        if (!AppSettings.ReadOnly) AutoStart.Follow();
+        var main = new MainWindow();
+        MainWindow = main;
+        if (e.Args.Contains(AutoStart.Argument)) main.StartInBackground();
+        else main.Show();
     }
 }

@@ -177,7 +177,7 @@ internal static class UsbEnumerator
         if (cls == "Net") return Icons.Network;
         if (cls == "Printer" || all.Contains("usbprint")) return Icons.Printer;
         if (all.Contains("receiver") || all.Contains("接收器") || all.Contains("dongle") || all.Contains("unifying") || all.Contains("bolt")) return Icons.Wireless;
-        if (all.Contains("game") || all.Contains("游戏") || all.Contains("xbox") || all.Contains("controller")) return Icons.Game;
+        if (all.Contains("game") || all.Contains("游戏") || all.Contains("xbox") || all.Contains("controller") && !all.Contains("system controller")) return Icons.Game;
         if (all.Contains("mouse") || all.Contains("鼠标")) return Icons.Mouse;
         if (all.Contains("keyboard") || all.Contains("键盘")) return Icons.Keyboard;
         if (cls == "HIDClass") return Icons.Devices;

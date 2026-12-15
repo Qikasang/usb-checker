@@ -6,9 +6,20 @@ See what is on every USB port, live: link speed, polling rate, traffic, battery 
 
 **这一版的改动 / What's new / 変更点**
 
-- Windows：新增鼠标回报率测试，显示平均值、最高值和稳定程度
-- Windows: new mouse polling rate test with average, peak and steadiness
-- Windows：マウスのポーリングレート測定を追加（平均、最高、安定度）
+- Windows：移动鼠标或手柄时显示实时回报率，可以关掉
+- Windows：新增回报率测试，显示平均值、最高值和稳定程度
+- Windows：可以开机自动启动，默认关闭
+- Windows：高回报率鼠标的 CPU 占用降低约一半
+
+- Windows: live polling rate while a mouse or controller is moving, with a switch to turn it off
+- Windows: new polling rate test with average, peak and steadiness
+- Windows: optional start with Windows, off by default
+- Windows: about half the CPU use with high polling rate mice
+
+- Windows：マウスやコントローラーを動かしている間のポーリングレートを表示（オフにできます）
+- Windows：ポーリングレート測定を追加（平均、最高、安定度）
+- Windows：Windows起動時の自動起動に対応（初期設定はオフ）
+- Windows：高ポーリングレートのマウス使用時のCPU使用率を約半分に削減
 
 **下载 / Download / ダウンロード**
 

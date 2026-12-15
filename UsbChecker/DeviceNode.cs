@@ -191,9 +191,9 @@ public sealed class DeviceNode : INotifyPropertyChanged
     internal double ReadRate, WriteRate;
 
     // ---- 回报率测试 ----
-    public bool CanTestPoll => Icon == Icons.Mouse && Measurable;
+    public bool CanTestPoll => Icon is Icons.Mouse or Icons.Game && Measurable;
     string? _pollHint;
-    public string PollHint { get => _pollHint ?? Lang.T("点开始后，快速不停地画圈 5 秒。"); internal set { _pollHint = value; On(); } }
+    public string PollHint { get => _pollHint ?? Lang.T(Icon == Icons.Game ? "点开始后，快速不停地转动摇杆 5 秒。" : "点开始后，快速不停地画圈 5 秒。"); internal set { _pollHint = value; On(); } }
     PollResult? _poll;
     public bool HasPollResult => _poll != null;
     public string PollAverage => $"{_poll?.Average:0} Hz";
@@ -214,7 +214,7 @@ public sealed class DeviceNode : INotifyPropertyChanged
         for (var n = this; n != null && limit == 0; n = n.Parent) limit = n.PollHz;
         PollHint = limit == 0 ? Lang.T("设备没有声明上限，可以和包装上写的对比。")
             : r.Peak >= limit * 0.9 ? Lang.T("达到了设备声明的上限 {0} Hz。", limit)
-            : Lang.T("没到设备声明的上限 {0} Hz。可能是动得不够快，或者鼠标驱动里设了较低的回报率。", limit);
+            : Lang.T("没到设备声明的上限 {0} Hz。可能是动得不够快，或者设备的驱动里设了较低的回报率。", limit);
     }
 
     // ---- 容量 ----
@@ -293,11 +293,30 @@ public sealed class DeviceNode : INotifyPropertyChanged
     internal long LastHitTicks;
     internal int WindowCount;
 
-    internal void Hit(long now)
+    int _gaps;
+    long _gapTicks;
+    bool _mouseInput;
+
+    internal void Hit(InputReading input, InputKind kind)
     {
-        LastHitTicks = now;
-        WindowCount++;
-        _total++;
+        LastHitTicks = input.LastTicks;
+        WindowCount += input.Count;
+        _total += input.Count;
+        if (kind == InputKind.Other) return; // 键盘只在按键变化时上报，看不出回报率
+        _mouseInput = kind == InputKind.Mouse;
+        _gaps += input.Gaps;
+        _gapTicks += input.GapTicks;
+    }
+
+    /// <summary>每秒更新一次。鼠标和手柄显示移动时的回报率，其他设备显示这一秒的次数。</summary>
+    internal void UpdateRate(bool showPoll, bool foreground)
+    {
+        double hz = _gapTicks > 0 ? _gaps * (double)System.Diagnostics.Stopwatch.Frequency / _gapTicks : 0;
+        if (showPoll && !IsHub && _gaps >= 5) // 太少算不准
+            RateText = _mouseInput && !foreground && hz is > 110 and < 140 ? "≥125 Hz" : $"{hz:0} Hz"; // 后台的鼠标被 Windows 限到 125，实际只会更高
+        else RateText = WindowCount > 0 ? Lang.T("{0} 次/秒", WindowCount) : "";
+        WindowCount = _gaps = 0;
+        _gapTicks = 0;
     }
 
     internal void NotifyTotal() => On(nameof(TotalText));

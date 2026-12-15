@@ -182,6 +182,8 @@ internal static class Hid
     }
 }
 
+internal enum InputKind { Other, Mouse, Gamepad }
+
 /// <summary>Raw Input：系统级接收鼠标/键盘/手柄等 HID 输入（只读包头，不读按键内容）。</summary>
 internal static class RawInput
 {
@@ -191,6 +193,7 @@ internal static class RawInput
     const uint RIDEV_DEVNOTIFY = 0x00002000;
     const uint RID_HEADER = 0x10000005;
     const uint RIDI_DEVICENAME = 0x20000007;
+    const uint RIDI_DEVICEINFO = 0x2000000B;
 
     [StructLayout(LayoutKind.Sequential)]
     struct RAWINPUTDEVICE { public ushort usUsagePage; public ushort usUsage; public uint dwFlags; public IntPtr hwndTarget; }
@@ -210,33 +213,36 @@ internal static class RawInput
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     static extern uint GetRawInputDeviceInfoW(IntPtr hDevice, uint uiCommand, char[]? pData, ref uint pcbSize);
 
+    /// <summary>RID_DEVICE_INFO，只列出用到的字段。</summary>
+    [StructLayout(LayoutKind.Explicit, Size = 32)]
+    struct RID_DEVICE_INFO
+    {
+        [FieldOffset(0)] public uint cbSize;
+        [FieldOffset(4)] public uint dwType; // 0 鼠标，1 键盘，2 其他 HID
+        [FieldOffset(20)] public ushort usUsagePage;
+        [FieldOffset(22)] public ushort usUsage;
+    }
+
+    [DllImport("user32.dll", EntryPoint = "GetRawInputDeviceInfoW")]
+    static extern uint GetRawInputDeviceInfo(IntPtr hDevice, uint uiCommand, ref RID_DEVICE_INFO pData, ref uint pcbSize);
+
     [DllImport("user32.dll")]
     static extern uint GetRawInputDeviceList([Out] RAWINPUTDEVICELIST[]? pRawInputDeviceList, ref uint puiNumDevices, uint cbSize);
 
-    static readonly (ushort page, ushort usage) Mouse = (0x01, 0x02);
-
-    /// <summary>
-    /// 只把鼠标输入改发到这个窗口。一个程序里同一类设备只能有一个窗口接收。
-    /// 不要设备插拔通知，否则每次注册 Windows 都会把现有鼠标重新通报一遍，引起重新扫描。插拔另有 WM_DEVICECHANGE。
-    /// </summary>
-    public static bool RegisterMouse(IntPtr hwnd) => Register(hwnd, RIDEV_INPUTSINK, Mouse);
-
     public static bool Register(IntPtr hwnd)
     {
-        return Register(hwnd, RIDEV_INPUTSINK | RIDEV_DEVNOTIFY,
-            Mouse,
+        (ushort page, ushort usage)[] wanted =
+        {
+            (0x01, 0x02), // 鼠标
             (0x01, 0x06), // 键盘
             (0x01, 0x04), // 摇杆
             (0x01, 0x05), // 手柄
-            (0x0C, 0x01)); // 多媒体键（音量等）
-    }
-
-    static bool Register(IntPtr hwnd, uint flags, params (ushort page, ushort usage)[] wanted)
-    {
+            (0x0C, 0x01), // 多媒体键（音量等）
+        };
         var arr = wanted.Select(w => new RAWINPUTDEVICE
         {
             usUsagePage = w.page, usUsage = w.usage,
-            dwFlags = flags, hwndTarget = hwnd
+            dwFlags = RIDEV_INPUTSINK | RIDEV_DEVNOTIFY, hwndTarget = hwnd
         }).ToArray();
         return RegisterRawInputDevices(arr, (uint)arr.Length, (uint)Marshal.SizeOf<RAWINPUTDEVICE>());
     }
@@ -267,8 +273,23 @@ internal static class RawInput
         if (!Lengths.TryGetValue(hDevice, out int n)) Lengths[hDevice] = n = GetDevicePath(hDevice) is { } path ? Hid.GetCaps(path)?.InputLength ?? 0 : 0;
         return n;
     }
+
+    static readonly Dictionary<IntPtr, InputKind> Kinds = new();
+    /// <summary>按设备自己声明的类型判断，和名字、系统语言无关，蓝牙手柄也认得出。</summary>
+    public static InputKind GetKind(IntPtr hDevice)
+    {
+        if (hDevice == IntPtr.Zero) return InputKind.Mouse; // 自检模拟的鼠标
+        if (Kinds.TryGetValue(hDevice, out var kind)) return kind;
+        uint size = (uint)Marshal.SizeOf<RID_DEVICE_INFO>();
+        var info = new RID_DEVICE_INFO { cbSize = size };
+        bool ok = GetRawInputDeviceInfo(hDevice, RIDI_DEVICEINFO, ref info, ref size) is not (0 or uint.MaxValue);
+        return Kinds[hDevice] = !ok ? InputKind.Other
+            : info.dwType == 0 ? InputKind.Mouse
+            : info is { dwType: 2, usUsagePage: 0x01, usUsage: 0x04 or 0x05 } ? InputKind.Gamepad : InputKind.Other;
+    }
+
     /// <summary>句柄可能被新设备重用，重新扫描时清掉。</summary>
-    public static void ForgetLengths() => Lengths.Clear();
+    public static void ForgetDevices() { Lengths.Clear(); Kinds.Clear(); }
 
     public static string? GetDevicePath(IntPtr hDevice)
     {

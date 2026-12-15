@@ -67,7 +67,7 @@ public partial class MainWindow
         await Task.Delay(4000); // 期间动鼠标可以在截图里看到闪烁
         sb.Clear();
         foreach (var n in _byId.Values.Where(n => n.TotalHits > 0 || n.IsLive)) sb.AppendLine($"{n.TotalHits,8}  {n.Name}  {n.LiveText}");
-        foreach (var (h, n) in _byHandle) sb.AppendLine($"每次上报 {RawInput.ReportLength(h),3} B  {n.Name}  {n.Key}");
+        foreach (var (h, n) in _byHandle) sb.AppendLine($"每次上报 {RawInput.ReportLength(h),3} B  {RawInput.GetKind(h),-7}  {n.Name}  {n.Key}");
         File.WriteAllText(Path.Combine(dir, "hits.txt"), sb.ToString());
 
         void Shot(FrameworkElement el, string file)
@@ -92,7 +92,7 @@ public partial class MainWindow
             PollResult? r = null;
             bool interrupted = false;
             Activate();
-            try { r = await MeasurePollAsync(h => h == IntPtr.Zero, _ => { }); }
+            try { r = await PollTest.RunAsync(_input, new HashSet<IntPtr> { IntPtr.Zero }, _ => { }); }
             catch (OperationCanceledException) { interrupted = true; }
             stop.Cancel();
             double real = await sender / watch.Elapsed.TotalSeconds;
@@ -110,14 +110,33 @@ public partial class MainWindow
         Check("重新扫描后回报率结果还在", _byId[tested].HasPollResult);
         _byId[tested].SetPollResult(null);
 
-        int received = 0;
-        IntPtr Listen(IntPtr w, int msg, IntPtr wp, IntPtr lp, ref bool handled) { if (msg == RawInput.WM_INPUT) received++; return IntPtr.Zero; }
-        var source = (System.Windows.Interop.HwndSource)PresentationSource.FromVisual(this)!;
-        source.AddHook(Listen);
-        using (var stop = new CancellationTokenSource(300)) await Task.Run(() => SimulateMouse(100, stop.Token));
-        await Task.Delay(200);
-        source.RemoveHook(Listen);
-        Check($"测完回报率后主窗口继续收到鼠标输入（{received} 次）", received > 10);
+        // 把模拟的输入当成鼠标，看实时回报率
+        foreach (bool poll in new[] { true, false })
+        {
+            _settings.View.ShowPoll = poll;
+            _byHandle[IntPtr.Zero] = _byId[tested];
+            Activate();
+            using (var stop = new CancellationTokenSource(3500))
+            {
+                var sender = Task.Run(() => SimulateMouse(1000, stop.Token));
+                await Task.Delay(3000);
+                string text = _byId[tested].RateText;
+                bool front = InputMonitor.InForeground();
+                await sender;
+                double shown = double.TryParse(text.TrimStart('≥').Split(' ')[0], out double v) ? v : 0;
+                if (!front) t.AppendLine($"跳过：看实时回报率时窗口不在最前面，显示 {text}");
+                else Check($"实时回报率{(poll ? "打开" : "关闭")}：模拟 1000 Hz，显示 {text}", text.EndsWith("Hz") == poll && Math.Abs(shown - 1000) < (poll ? 20 : 120));
+            }
+            _byHandle.Remove(IntPtr.Zero);
+        }
+        _settings.View.ShowPoll = true;
+
+        AutoStart.Name = "UsbChecker.SelfTest";
+        AutoStart.Enabled = true;
+        bool on = AutoStart.Enabled;
+        AutoStart.Enabled = false;
+        Check("开机自动启动能打开也能关掉", on && !AutoStart.Enabled);
+
         OnToggleExpand(this, new RoutedEventArgs());
         await Task.Delay(300);
         Shot((FrameworkElement)Content, "window-expanded.png");

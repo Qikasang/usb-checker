@@ -64,6 +64,7 @@
                         <StackPanel TextElement.Foreground="{StaticResource Text}">
                             <TextBlock Text="{local:T '显示内容'}" FontSize="12" Foreground="{StaticResource Muted}" Margin="0,0,0,6"/>
                             <CheckBox Content="{local:T '实时速率（流量和每秒输入次数）'}" IsChecked="{Binding ShowRate, Source={x:Static local:ViewOptions.Current}}" Margin="0,6"/>
+                            <CheckBox Content="{local:T '鼠标和手柄显示回报率（Hz）'}" ToolTip="{local:T '关掉后改为显示每秒输入次数'}" IsChecked="{Binding ShowPoll, Source={x:Static local:ViewOptions.Current}}" Margin="0,6"/>
                             <CheckBox Content="{local:T '侧边栏显示连接速度'}" IsChecked="{Binding ShowSpeed, Source={x:Static local:ViewOptions.Current}}" Margin="0,6"/>
                             <CheckBox Content="{local:T '电量和离线状态'}" IsChecked="{Binding ShowBattery, Source={x:Static local:ViewOptions.Current}}" Margin="0,6"/>
                             <CheckBox Content="{local:T '硬盘和存储卡的剩余空间'}" IsChecked="{Binding ShowStorage, Source={x:Static local:ViewOptions.Current}}" Margin="0,6"/>
@@ -88,6 +89,7 @@
                             </ScrollViewer>
                             <Border Height="1" Background="{StaticResource Line}" Margin="0,12"/>
                             <CheckBox x:Name="ChkHideInTree" Content="{local:T '关掉的设备在主窗口里也隐藏'}" Click="OnHideInTree"/>
+                            <CheckBox x:Name="ChkAutoStart" Content="{local:T '开机自动启动，只显示侧边栏'}" Click="OnAutoStart" Margin="0,12,0,0"/>
                         </StackPanel>
                     </Border>
                 </Popup>

@@ -37,12 +37,16 @@ The app has no code-signing certificate, so your system will warn you the first 
 | Give devices your own names | ✓ | ✓ |
 | Battery level of Logitech wireless devices | ✓ | ✓ |
 | Battery level of Bluetooth devices | ✓ | Apple keyboards and mice only |
-| Mouse polling rate test: average, peak, steadiness | ✓ | Not yet |
+| Live polling rate (Hz) while a mouse or controller is moving | ✓ | Not yet |
+| Polling rate test: average, peak, steadiness | ✓ | Not yet |
+| Start with the system | ✓ | Not yet |
 | Free ports, transfer endpoints, polling interval | ✓ | Not yet |
 
 The macOS version is new and has not been tested much. Please open an issue if something goes wrong.
 
 **Sidebar**: click "Sidebar" or minimize the window. After you click the lock icon, mouse clicks pass straight through the sidebar. Hold the lock icon for about 0.6 seconds to unlock. Drag the inner edge, bottom edge or lower corner to resize it, and double-click there to restore the default size. The dash button hides the sidebar to the background. To bring it back, click the tray icon on Windows, or choose "Show sidebar" from the menu bar icon on macOS.
+
+**Starting with Windows**: click "Customize" in the main window and turn on the last switch. It is off by default. Only the sidebar appears at startup. After you update, open the new version once and startup will use it from then on.
 
 **Changing the language**: click the globe button at the top right of the main window. By default the app follows your system language.
 
@@ -52,12 +56,12 @@ The macOS version is new and has not been tested much. Please open an issue if s
 
 ## Privacy
 
-The app does not connect to the internet. It only counts how many inputs each device sends. It does not read or record which keys you press. Logitech battery levels come from read-only queries that do not change device settings.
+The app does not connect to the internet. Turning on "Start with Windows" adds one entry to your Windows startup apps, and turning it off removes it. It only counts how many inputs each device sends. It does not read or record which keys you press. Logitech battery levels come from read-only queries that do not change device settings.
 
 ## Known limits
 
 - Live traffic is an estimate based on the data of keyboards, mice, USB drives and audio devices, without USB protocol overhead. Cameras, network adapters and Bluetooth cannot be measured.
-- While the app is in the background, Windows 11 limits high polling rate mice, so inputs per second stay at about 125. Keep the main window in front during a polling rate test.
+- While the app is in the background, Windows 11 limits high polling rate mice, so the polling rate reads "≥125 Hz" and inputs per second stay at about 125. Keep the main window in front to see the exact rate or run the test.
 - The polling interval is the theoretical minimum latency, not a measured one.
 - Apart from Logitech, 2.4 GHz receivers use private protocols, so their battery level cannot be read.
 - SD cards are shown only in a USB card reader. Some built-in laptop readers do not use USB and will not appear.
