@@ -33,6 +33,8 @@ public partial class SidebarWindow : Window
 
     public event Action? OpenMain;
     public event Action? HideToTray;
+    /// <summary>用户想选择显示哪些设备。</summary>
+    public event Action? ChooseDevices;
     /// <summary>用户把设备拖成了新的顺序。</summary>
     internal event Action<IReadOnlyList<DeviceNode>>? Reordered;
 
@@ -53,6 +55,7 @@ public partial class SidebarWindow : Window
     }
 
     internal bool IsLocked => _settings.Locked;
+    internal int ShownCount => _devices.Count;
 
     protected override void OnSourceInitialized(EventArgs e)
     {
@@ -98,7 +101,7 @@ public partial class SidebarWindow : Window
         LockIcon.Text = locked ? "" : "";
         LockIcon.Foreground = (Brush)FindResource(locked ? "Accent" : "Text");
         LockButton.ToolTip = Lang.T(locked ? "按住 0.6 秒解锁" : "锁定，防止误触");
-        OpenButton.Visibility = HideButton.Visibility = locked ? Visibility.Collapsed : Visibility.Visible;
+        OpenButton.Visibility = HideButton.Visibility = ChooseButton.Visibility = locked ? Visibility.Collapsed : Visibility.Visible;
         HeaderText.Text = Lang.T(locked ? "已锁定" : "拖这里移动");
         Grips.Visibility = locked ? Visibility.Collapsed : Visibility.Visible;
         if (_hwnd == IntPtr.Zero) return;
@@ -208,6 +211,32 @@ public partial class SidebarWindow : Window
     /// <summary>自检用：相当于点了一下隐藏按钮。</summary>
     internal void PressHide() => HideToTray?.Invoke();
     internal bool HitAtHide() => HitAt(HideButton);
+
+    /// <summary>自检用：相当于点了一下齿轮。</summary>
+    internal void PressChoose() => ChooseDevices?.Invoke();
+    internal bool HitAtChoose() => HitAt(ChooseButton);
+    void OnChoose(object sender, MouseButtonEventArgs e) { e.Handled = true; ChooseDevices?.Invoke(); }
+
+    // 右键点设备：和托盘图标用同一种菜单
+    [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
+    readonly System.Windows.Forms.ContextMenuStrip _menu = new();
+
+    void OnItemMenu(object sender, MouseButtonEventArgs e)
+    {
+        if ((e.OriginalSource as FrameworkElement)?.DataContext is not DeviceNode device) return;
+        e.Handled = true;
+        BuildMenu(device);
+        SetForegroundWindow(_hwnd); // 否则点别处时菜单不会关
+        _menu.Show(System.Windows.Forms.Cursor.Position);
+    }
+
+    internal System.Windows.Forms.ContextMenuStrip BuildMenu(DeviceNode device)
+    {
+        _menu.Items.Clear();
+        _menu.Items.Add(Lang.T("不在小窗里显示 {0}", device.ShortName).Replace("&", "&&"), null, (_, _) => device.Shown = false);
+        _menu.Items.Add(Lang.T("选择显示哪些设备"), null, (_, _) => ChooseDevices?.Invoke());
+        return _menu;
+    }
 
     void OnOpen(object sender, MouseButtonEventArgs e) { e.Handled = true; OpenMain?.Invoke(); }
 

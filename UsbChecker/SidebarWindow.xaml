@@ -35,16 +35,22 @@
                         <TextBlock Text="&#xE921;" FontFamily="{StaticResource IconFont}" FontSize="11"
                                    HorizontalAlignment="Center" VerticalAlignment="Center"/>
                     </Border>
+                    <Border x:Name="ChooseButton" DockPanel.Dock="Right" Width="28" Height="28" CornerRadius="9" Background="#232834" Cursor="Hand"
+                            Margin="0,0,6,0" ToolTip="{local:T '选择显示哪些设备'}" MouseLeftButtonDown="OnChoose">
+                        <TextBlock Text="&#xE713;" FontFamily="{StaticResource IconFont}" FontSize="12"
+                                   HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Border>
                     <TextBlock x:Name="HeaderText" TextTrimming="CharacterEllipsis" Foreground="{StaticResource Muted}" FontSize="11.5" VerticalAlignment="Center"/>
                 </DockPanel>
             </Border>
-            <TextBlock x:Name="EmptyText" DockPanel.Dock="Top" Text="{local:T '没有要显示的设备，到主窗口的「自定义」里打开'}" TextWrapping="Wrap"
+            <TextBlock x:Name="EmptyText" DockPanel.Dock="Top" Text="{local:T '没有要显示的设备，点上面的齿轮选择'}" TextWrapping="Wrap"
                        Foreground="{StaticResource Muted}" Margin="8,4,8,10" Visibility="Collapsed"/>
             <ScrollViewer VerticalScrollBarVisibility="Auto">
-                <ItemsControl x:Name="Items" Focusable="False">
+                <ItemsControl x:Name="Items" Focusable="False" MouseRightButtonUp="OnItemMenu">
                     <ItemsControl.ItemTemplate>
                         <DataTemplate DataType="{x:Type local:DeviceNode}">
-                            <DockPanel Margin="6,5" Background="Transparent">
+                            <Border x:Name="Row" CornerRadius="10" BorderThickness="1" BorderBrush="Transparent" Background="Transparent" Padding="5,4">
+                            <DockPanel>
                                 <ContentControl DockPanel.Dock="Left" Content="{Binding}" ContentTemplate="{StaticResource IconTile}" Focusable="False"/>
                                 <StackPanel DockPanel.Dock="Right" VerticalAlignment="Center" Margin="6,0,0,0">
                                     <Grid HorizontalAlignment="Right" Visibility="{Binding ShowBattery, Source={x:Static local:ViewOptions.Current}, Converter={StaticResource BoolToVis}}">
@@ -80,6 +86,17 @@
                                     </Grid>
                                 </StackPanel>
                             </DockPanel>
+                            </Border>
+                            <DataTemplate.Triggers>
+                                <MultiDataTrigger>
+                                    <MultiDataTrigger.Conditions>
+                                        <Condition Binding="{Binding BatteryLow}" Value="True"/>
+                                        <Condition Binding="{Binding ShowBattery, Source={x:Static local:ViewOptions.Current}}" Value="True"/>
+                                    </MultiDataTrigger.Conditions>
+                                    <Setter TargetName="Row" Property="Background" Value="{StaticResource DangerSoft}"/>
+                                    <Setter TargetName="Row" Property="BorderBrush" Value="{StaticResource DangerLine}"/>
+                                </MultiDataTrigger>
+                            </DataTemplate.Triggers>
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>

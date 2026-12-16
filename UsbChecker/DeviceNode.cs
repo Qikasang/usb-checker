@@ -117,6 +117,8 @@ public sealed class DeviceNode : INotifyPropertyChanged
     internal bool DefaultShown = true;
     internal uint BluetoothDevNode;           // 非 0 = 蓝牙设备，可查连接状态和电量
 
+    internal IReadOnlyList<uint> BluetoothServices = Array.Empty<uint>();
+
     bool _shown = true;
     public bool Shown { get => _shown; set { if (_shown != value) { _shown = value; On(); ShownChanged?.Invoke(this); } } }
     internal Action<DeviceNode>? ShownChanged;

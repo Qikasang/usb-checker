@@ -9,12 +9,16 @@ internal sealed class EnumResult
     public Dictionary<IntPtr, DeviceNode> ByRawHandle { get; } = new();
     public List<DeviceNode> Devices { get; } = new();
     public int UsbDeviceCount;
+    /// <summary>蓝牙地址 → 这个设备的各项服务。耳机的电量记在「免提」服务上，不在设备本身上。</summary>
+    public Dictionary<string, List<uint>> BluetoothServices { get; } = new(StringComparer.OrdinalIgnoreCase);
 }
 
 /// <summary>遍历 Windows 设备树，挑出所有 USB 主控制器及其下面的 Hub、设备、接口。</summary>
 internal static class UsbEnumerator
 {
     static readonly Guid UsbClass = new("36fc9e60-c465-11cf-8056-444553540000");
+    internal static readonly Regex BluetoothService = new(@"^BTHENUM\\\{.*&([0-9A-F]{12})_C[0-9A-F]{8}$", RegexOptions.IgnoreCase);
+    internal static readonly Regex BluetoothAddress = new(@"^BTHENUM\\DEV_([0-9A-F]{12})\\", RegexOptions.IgnoreCase);
     static readonly Regex VidPid = new(@"VID_([0-9A-F]{4})&PID_([0-9A-F]{4})", RegexOptions.IgnoreCase);
 
     static readonly Dictionary<ushort, string> Vendors = new()
@@ -30,7 +34,7 @@ internal static class UsbEnumerator
         [0x373B] = "Compx", [0x3554] = "Compx", [0x093A] = "PixArt 原相", [0x0D8C] = "C-Media", [0x1395] = "Sennheiser/EPOS",
         [0x0E6F] = "PDP", [0x2DC8] = "8BitDo", [0x04D9] = "Holtek", [0x1EA7] = "SHARKOON", [0x320F] = "Telink",
         [0x04CA] = "Lite-On", [0x13D3] = "IMC Networks", [0x0489] = "Foxconn", [0x8564] = "Transcend 创见",
-        [0x152D] = "JMicron", [0x174C] = "ASMedia", [0x1D6B] = "Linux Foundation", [0x30C9] = "Luxshare", [0x0909] = "Audio-Technica 铁三角", [0x3837] = "MCHOSE 迈从",
+        [0x152D] = "JMicron", [0x174C] = "ASMedia", [0x1D6B] = "Linux Foundation", [0x30C9] = "Luxshare", [0x0909] = "Audio-Technica 铁三角", [0x3837] = "MCHOSE 迈从", [0x2CA3] = "DJI 大疆", [0x2D99] = "EDIFIER 漫步者",
     };
 
     public static EnumResult Enumerate(bool showEmptyPorts)
@@ -39,6 +43,8 @@ internal static class UsbEnumerator
         if (Cm.CM_Locate_DevNodeW(out uint root, null, 0) != Cm.CR_SUCCESS) return res;
         Walk(root, null, false, res, showEmptyPorts);
         AddOtherInputs(res);
+        foreach (var d in res.Devices)
+            if (BluetoothAddress.Match(d.Key) is { Success: true } a && res.BluetoothServices.TryGetValue(a.Groups[1].Value, out var services)) d.BluetoothServices = services;
         foreach (var n in res.ById.Values) Finish(n);
         foreach (var r in res.Roots) FinishPlaceholders(r);
         MapRawInput(res);
@@ -51,6 +57,12 @@ internal static class UsbEnumerator
         bool isUsb = id.StartsWith(@"USB\", StringComparison.OrdinalIgnoreCase);
         bool isDevice = Cm.IsUsbDevice(id) && !id.Contains("ROOT_HUB", StringComparison.OrdinalIgnoreCase);
         bool isController = !inUsb && !isUsb && Cm.GetGuid(dn, Keys.ClassGuid) == UsbClass;
+
+        if (BluetoothService.Match(id) is { Success: true } service)
+        {
+            if (!res.BluetoothServices.TryGetValue(service.Groups[1].Value, out var services)) res.BluetoothServices[service.Groups[1].Value] = services = new();
+            services.Add(dn);
+        }
 
         DeviceNode? me = null;
         if (inUsb || isController)
@@ -122,15 +134,13 @@ internal static class UsbEnumerator
         uint problem = Cm.GetProblem(dn);
         bool isUsb = id.StartsWith(@"USB\", StringComparison.OrdinalIgnoreCase);
 
-        string name = friendly ?? (isUsb ? bus : null) ?? desc ?? bus ?? id;
+        string name = friendly ?? (isUsb ? bus : null) ?? desc ?? bus ?? id; // 没装驱动的设备可能什么名字都没有
         var slot = Regex.Match(id, @"&LAMPARRAY\\.*_SLOT(\d+)$", RegexOptions.IgnoreCase);
         string raw = name;
         name = slot.Success ? Lang.T("灯效槽位 {0}（{1} 的 LampArray 接口）", slot.Groups[1].Value, name) : Lang.DeviceName(name);
         if (desc != null) desc = Lang.DeviceName(desc);
         if (bus != null) bus = Lang.DeviceName(bus);
         if (loc != null) loc = Lang.DeviceName(loc);
-        var n = new DeviceNode { Key = id, Name = name, RawName = raw };
-        if (isUsb && addr is uint a and > 0 and < 256) n.Port = (int)a;
 
         ushort vid = 0;
         string? vidPid = null;
@@ -140,10 +150,13 @@ internal static class UsbEnumerator
             vid = Convert.ToUInt16(m.Groups[1].Value, 16);
             vidPid = $"{m.Groups[1].Value.ToUpper()}:{m.Groups[2].Value.ToUpper()}";
         }
+        if (name == id && vidPid != null) name = Vendors.TryGetValue(vid, out var maker) ? Lang.T("{0} 设备（{1}）", Lang.Vendor(maker), vidPid) : Lang.T("未命名设备（{0}）", vidPid);
         if (mfg != null) mfg = Lang.DeviceName(mfg);
         // 驱动厂商常常是 "Microsoft"（通用驱动），不代表设备真是微软的
         bool mfgUsable = mfg != null && !mfg.StartsWith("(") && !mfg.StartsWith("（") && !(mfg == "Microsoft" && vid != 0 && vid != 0x045E);
         string? vendor = Vendors.TryGetValue(vid, out var vn) ? Lang.Vendor(vn) : (mfgUsable ? mfg : null);
+        var n = new DeviceNode { Key = id, Name = name, RawName = raw };
+        if (isUsb && addr is uint a and > 0 and < 256) n.Port = (int)a;
         if (vendor != null && !isController) n.DetailParts.Insert(0, vendor);
         if (problem != 0) n.DetailParts.Add(Lang.T("⚠ 设备有问题（代码 {0}）", problem));
 

@@ -12,6 +12,12 @@ public sealed class AppSettings
     public Dictionary<string, string> Names { get; set; } = new();
     /// <summary>用户拖出来的设备顺序。</summary>
     public List<OrderItem> Order { get; set; } = new();
+    /// <summary>电量降到多少就高亮设备。</summary>
+    public int LowBattery { get; set; } = 20;
+    /// <summary>高亮时弹一次通知。</summary>
+    public bool LowBatteryAlert { get; set; } = true;
+    /// <summary>已经提醒过、还没充电的设备，重新打开软件也不会再弹。</summary>
+    public HashSet<string> LowBatteryAlerted { get; set; } = new();
     /// <summary>打开软件后自动看看有没有新版本。</summary>
     public bool CheckUpdates { get; set; } = true;
     /// <summary>界面语言：zh、en、ja，空 = 跟随系统。</summary>
@@ -26,6 +32,7 @@ public sealed class AppSettings
     public double SidebarWidth { get; set; }
     public double SidebarHeight { get; set; }
 
+    internal const int MinLowBattery = 5, MaxLowBattery = 50;
     internal static bool ReadOnly;
 
     static string FilePath => PathFor("UsbChecker");
@@ -38,6 +45,8 @@ public sealed class AppSettings
         s.Shown ??= new();
         s.Names ??= new();
         s.Order ??= new();
+        s.LowBatteryAlerted ??= new();
+        s.LowBattery = Math.Clamp(s.LowBattery, MinLowBattery, MaxLowBattery);
         s.Language ??= "";
         Lang.Current.Set(ReadOnly ? "zh" : s.Language); // 自检按中文界面的文字检查
         ViewOptions.Current = s.View;

@@ -175,7 +175,11 @@ public partial class MainWindow
         _devices.First(d => d.Shown && d.HasSpeed && !d.IsStorage).IsSelected = true; // 硬盘的实例 ID 里有序列号，不放进截图
         await Task.Delay(300);
         Shot((FrameworkElement)Content, "window-detail.png");
-        PickPopup.IsOpen = true;
+        SetBattery(_devices.First(d => d.Shown && d.HasSpeed && !d.IsStorage), true, 12, false, false);
+        await Task.Delay(200);
+        Shot((FrameworkElement)Content, "window-low.png");
+        ApplyBatteries();
+        OnPick(this, new RoutedEventArgs());
         await Task.Delay(400);
         Shot(PickPanel, "picker.png");
         PickPopup.IsOpen = false;
@@ -204,6 +208,54 @@ public partial class MainWindow
         sample.RateText = keepRate;
         ApplyBatteries();
         _rateTimer.Start();
+
+        // 低电量：高亮，每个设备只提醒一次，充过电才重新提醒
+        async Task<string> Drain(int percent, bool charging = false)
+        {
+            _lastLowNotice = "";
+            SetBattery(sample, true, percent, charging, false);
+            await Task.Delay(200);
+            return _lastLowNotice;
+        }
+        _settings.LowBatteryAlerted.Clear();
+        Check("电量 21% 时不提醒", await Drain(21) == "" && !sample.BatteryLow);
+        Check("电量降到 20% 时高亮并提醒", (await Drain(20)).Contains("20%") && sample.BatteryLow);
+        Shot(side, "sidebar-low.png");
+        Check("继续下降不再提醒", await Drain(19) == "" && await Drain(5) == "" && sample.BatteryLow);
+        Check("在界线上来回跳不重复提醒", await Drain(21) == "" && await Drain(20) == "");
+        Check("充过电再变低会重新提醒", await Drain(30, true) == "" && (await Drain(18)).Contains("18%"));
+        _settings.LowBattery = 10;
+        Check("改成 10% 后，18% 不算低", await Drain(18) == "" && !sample.BatteryLow && (await Drain(10)).Contains("10%"));
+        _settings.LowBatteryAlerted.Clear();
+        _settings.LowBatteryAlert = false;
+        Check("关掉通知后只高亮", await Drain(8) == "" && sample.BatteryLow);
+        _settings.LowBattery = 20;
+        _settings.LowBatteryAlert = true;
+        _lastLowNotice = "";
+        var other = _devices.First(d => d.Shown && d.PrefKey != sample.PrefKey);
+        SetBattery(sample, true, 12, false, false); SetBattery(other, true, 9, false, false);
+        await Task.Delay(200);
+        Check("两个设备同时变低时合成一条通知", _lastLowNotice.Contains("12%") && _lastLowNotice.Contains("9%"));
+        foreach (var d in new[] { sample, other }) { SetBattery(d, true, null, false, false); }
+        ApplyBatteries(); UpdateBluetooth();
+
+        // 小窗右键隐藏
+        int count = _sidebar.ShownCount;
+        _sidebar.BuildMenu(sample).Items[0].PerformClick();
+        await Task.Delay(100);
+        Check("右键「不在小窗里显示」后设备消失", !sample.Shown && _sidebar.ShownCount == count - 1);
+        sample.Shown = true;
+        await Task.Delay(100);
+        Check("重新打开后设备回来", _sidebar.ShownCount == count);
+        bool gear = _sidebar.HitAtChoose();
+        _sidebar.PressChoose();
+        await Task.Delay(800);
+        Check("点小窗的齿轮后，主窗口打开并弹出选择面板", gear && IsVisible && PickPopup.IsOpen);
+        PickPopup.IsOpen = false;
+        WindowState = WindowState.Minimized;
+        await Task.Delay(500);
+        Check("蓝牙服务能对上设备", UsbEnumerator.BluetoothService.Match(@"BTHENUM\{0000111E-0000-1000-8000-00805F9B34FB}_LOCALMFG&0002\7&2EF08B1F&0&AABBCCDDEEFF_C00000000").Groups[1].Value == "AABBCCDDEEFF"
+            && UsbEnumerator.BluetoothAddress.Match(@"BTHENUM\DEV_AABBCCDDEEFF\7&2EF08B1F&0&BLUETOOTHDEVICE_AABBCCDDEEFF").Groups[1].Value == "AABBCCDDEEFF");
 
         sample.CustomName = "改名测试";
         await Task.Delay(200);
@@ -334,7 +386,7 @@ public partial class MainWindow
             _byId[mouse].SetPollResult(null);
             await Task.Delay(100);
             if (code != "zh") Shot((FrameworkElement)Content, $"window-{code}.png");
-            PickPopup.IsOpen = true;
+            OnPick(this, new RoutedEventArgs());
             await Task.Delay(400);
             seen.AddRange(Texts(PickPanel).Select(x => x.Text));
             if (code != "zh") Shot(PickPanel, $"picker-{code}.png");

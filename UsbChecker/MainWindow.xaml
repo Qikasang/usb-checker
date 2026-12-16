@@ -79,20 +79,27 @@
                     </Border>
                 </Popup>
                 <Popup x:Name="PickPopup" PlacementTarget="{Binding ElementName=BtnPick}" Placement="Bottom" StaysOpen="False" AllowsTransparency="True" VerticalOffset="8">
-                    <Border x:Name="PickPanel" Background="{StaticResource Panel}" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="14" Padding="18,16" Width="340">
-                        <StackPanel TextElement.Foreground="{StaticResource Text}">
+                    <Border x:Name="PickPanel" Background="{StaticResource Panel}" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="14" Padding="18,16,7,16" Width="340">
+                        <ScrollViewer VerticalScrollBarVisibility="Auto">
+                        <StackPanel Margin="0,0,11,0" TextElement.Foreground="{StaticResource Text}">
                             <TextBlock Text="{local:T '显示内容'}" FontSize="12" Foreground="{StaticResource Muted}" Margin="0,0,0,6"/>
                             <CheckBox Content="{local:T '实时速率（流量和每秒输入次数）'}" IsChecked="{Binding ShowRate, Source={x:Static local:ViewOptions.Current}}" Margin="0,6"/>
                             <CheckBox Content="{local:T '鼠标和手柄显示回报率（Hz）'}" ToolTip="{local:T '关掉后改为显示每秒输入次数'}" IsChecked="{Binding ShowPoll, Source={x:Static local:ViewOptions.Current}}" Margin="0,6"/>
                             <CheckBox Content="{local:T '侧边栏显示连接速度'}" IsChecked="{Binding ShowSpeed, Source={x:Static local:ViewOptions.Current}}" Margin="0,6"/>
                             <CheckBox Content="{local:T '电量和离线状态'}" IsChecked="{Binding ShowBattery, Source={x:Static local:ViewOptions.Current}}" Margin="0,6"/>
+                            <DockPanel Margin="0,4" Visibility="{Binding ShowBattery, Source={x:Static local:ViewOptions.Current}, Converter={StaticResource BoolToVis}}">
+                                <Button x:Name="BtnLowMore" DockPanel.Dock="Right" Content="+" Width="30" Padding="0,4" Margin="6,0,0,0" Click="OnLowMore"/>
+                                <Button x:Name="BtnLowLess" DockPanel.Dock="Right" Content="−" Width="30" Padding="0,4" Click="OnLowLess"/>
+                                <TextBlock x:Name="LowBatteryText" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                            </DockPanel>
+                            <CheckBox x:Name="ChkLowAlert" Content="{local:T '同时弹一次通知'}" ToolTip="{local:T '充过电以后再降到这个电量，会重新提醒'}" Click="OnLowAlert" Margin="0,6"
+                                      Visibility="{Binding ShowBattery, Source={x:Static local:ViewOptions.Current}, Converter={StaticResource BoolToVis}}"/>
                             <CheckBox Content="{local:T '硬盘和存储卡的剩余空间'}" IsChecked="{Binding ShowStorage, Source={x:Static local:ViewOptions.Current}}" Margin="0,6"/>
                             <CheckBox Content="{local:T '有输入时闪烁'}" IsChecked="{Binding ShowGlow, Source={x:Static local:ViewOptions.Current}}" Margin="0,6"/>
                             <Border Height="1" Background="{StaticResource Line}" Margin="0,12"/>
                             <TextBlock Text="{local:T '侧边栏里显示的设备'}" FontSize="12" Foreground="{StaticResource Muted}" Margin="0,0,0,4"/>
                             <TextBlock Text="{local:T '在主窗口或小窗里按住设备上下拖动，可以调整顺序。'}" FontSize="11.5" Foreground="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,0,0,6"/>
                             <Button x:Name="BtnResetOrder" Content="{local:T '恢复默认顺序'}" Click="OnResetOrder" HorizontalAlignment="Left" Margin="0,2,0,6" Visibility="Collapsed"/>
-                            <ScrollViewer MaxHeight="340" VerticalScrollBarVisibility="Auto">
                                 <ItemsControl x:Name="PickList">
                                     <ItemsControl.ItemTemplate>
                                         <DataTemplate DataType="{x:Type local:DeviceNode}">
@@ -107,7 +114,6 @@
                                         </DataTemplate>
                                     </ItemsControl.ItemTemplate>
                                 </ItemsControl>
-                            </ScrollViewer>
                             <Border Height="1" Background="{StaticResource Line}" Margin="0,12"/>
                             <CheckBox x:Name="ChkHideInTree" Content="{local:T '关掉的设备在主窗口里也隐藏'}" Click="OnHideInTree"/>
                             <CheckBox x:Name="ChkAutoStart" Content="{local:T '开机自动启动，只显示侧边栏'}" Click="OnAutoStart" Margin="0,12,0,0"/>
@@ -117,6 +123,7 @@
                                 <TextBlock x:Name="CheckUpdateText" Foreground="{StaticResource Muted}" FontSize="12" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,10,0"/>
                             </DockPanel>
                         </StackPanel>
+                        </ScrollViewer>
                     </Border>
                 </Popup>
             </StackPanel>

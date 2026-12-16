@@ -7,8 +7,17 @@ See what is on every USB port, live: link speed, polling rate, traffic, battery 
 **这一版的改动 / What's new / 変更点**
 
 - Windows：可以在软件里直接更新了。有新版本时主窗口右上角会出现更新按钮
+- Windows：电量低时高亮设备并弹一次通知，百分比可以自己定
+- Windows：在小窗里点齿轮或右键点设备，就能选择显示哪些
+- Windows：蓝牙耳机如果向系统报告电量，现在能显示了
 - Windows: the app can now update itself. An update button appears at the top right of the main window when a new version is out
+- Windows: devices with a low battery are highlighted and you are notified once, at a level you choose
+- Windows: click the gear in the sidebar or right-click a device to choose what it shows
+- Windows: shows the battery level of Bluetooth headsets that report it to Windows
 - Windows：アプリ内で更新できるようになりました。新しいバージョンがあると、メインウィンドウの右上に更新ボタンが表示されます
+- Windows：バッテリー残量が少ないデバイスを強調表示し、1回通知します。残量は自分で設定できます
+- Windows：サイドバーの歯車または右クリックで、表示するデバイスを選べます
+- Windows：残量をWindowsに報告するBluetoothヘッドセットのバッテリー表示に対応しました
 
 **下载 / Download / ダウンロード**
 

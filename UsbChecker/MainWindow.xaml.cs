@@ -60,6 +60,11 @@ public partial class MainWindow : Window
         _sidebar.OpenMain += ShowMain;
         _sidebar.HideToTray += HideSidebar;
         _sidebar.Reordered += OnReordered;
+        _sidebar.ChooseDevices += () =>
+        {
+            ShowMain();
+            Dispatcher.BeginInvoke(DispatcherPriority.Input, () => OnPick(this, new RoutedEventArgs())); // 等主窗口到最前面，否则弹出的面板会马上关掉
+        };
         new DragReorder(Tree).Reordered += OnReordered;
         _tray = CreateTray();
         ApplyLanguage();
@@ -215,6 +220,8 @@ public partial class MainWindow : Window
 
     void OnPick(object sender, RoutedEventArgs e)
     {
+        PickPanel.MaxHeight = SystemParameters.WorkArea.Height - 24; // 小屏幕上放不下时可以滚动
+        ShowLowBattery();
         ChkAutoStart.IsChecked = AutoStart.Enabled; // 用户可能在任务管理器里改过
         ChkAutoUpdate.Visibility = BtnCheckUpdate.Visibility = Updater.Enabled ? Visibility.Visible : Visibility.Collapsed;
         ChkAutoUpdate.IsChecked = _settings.CheckUpdates;
@@ -383,9 +390,73 @@ public partial class MainWindow : Window
     {
         n.Online = online;
         n.BatteryLevel = percent;
-        n.BatteryLow = online && !charging && percent <= 20;
+        n.BatteryLow = online && !charging && percent <= _settings.LowBattery;
         n.BatteryText = !online ? (percent is { } last ? Lang.T("上次 {0}%", last) : Lang.T("离线"))
             : percent is { } p ? (charging ? Lang.T("充电 {0}%", p) : approx ? Lang.T("约 {0}%", p) : $"{p}%") : charging ? Lang.T("充电中") : "";
+        RemindLowBattery(n, charging);
+    }
+
+    readonly Dictionary<string, string> _lowBatteryNotice = new();
+    /// <summary>自检用：上一次弹出的通知内容。</summary>
+    string _lastLowNotice = "";
+
+    /// <summary>每个设备只提醒一次，充过电以后再变低才会重新提醒。</summary>
+    void RemindLowBattery(DeviceNode n, bool charging)
+    {
+        if (!n.Online || n.BatteryLevel is not { } percent) return;
+        if (!n.BatteryLow)
+        {
+            // 高出 5% 才算充过电，免得电量在界线上来回跳时反复弹
+            if ((charging || percent >= _settings.LowBattery + 5) && _settings.LowBatteryAlerted.Remove(n.NameKey)) _settings.Save();
+            return;
+        }
+        if (!_settings.LowBatteryAlert || !_settings.LowBatteryAlerted.Add(n.NameKey)) return;
+        _settings.Save();
+        _lowBatteryNotice[n.NameKey] = Lang.T("{0}：{1}%", n.ShortName, percent);
+        if (_lowBatteryNotice.Count > 1) return; // 几个设备同时变低时合成一条
+        Dispatcher.BeginInvoke(DispatcherPriority.Background, () =>
+        {
+            _lastLowNotice = string.Join("\n", _lowBatteryNotice.Values);
+            _lowBatteryNotice.Clear();
+            if (!AppSettings.ReadOnly) _tray.ShowBalloonTip(8000, Lang.T("设备电量低"), _lastLowNotice, System.Windows.Forms.ToolTipIcon.Warning);
+        });
+    }
+
+    void ShowLowBattery()
+    {
+        LowBatteryText.Text = Lang.T("电量降到 {0}% 时高亮设备", _settings.LowBattery);
+        BtnLowLess.IsEnabled = _settings.LowBattery > AppSettings.MinLowBattery;
+        BtnLowMore.IsEnabled = _settings.LowBattery < AppSettings.MaxLowBattery;
+        ChkLowAlert.IsChecked = _settings.LowBatteryAlert;
+    }
+
+    void OnLowLess(object sender, RoutedEventArgs e) => SetLowBattery(_settings.LowBattery - 5);
+    void OnLowMore(object sender, RoutedEventArgs e) => SetLowBattery(_settings.LowBattery + 5);
+
+    void SetLowBattery(int percent)
+    {
+        _settings.LowBattery = Math.Clamp(percent, AppSettings.MinLowBattery, AppSettings.MaxLowBattery);
+        _settings.Save();
+        ShowLowBattery();
+        UpdateBluetooth();
+        ApplyBatteries();
+    }
+
+    void OnLowAlert(object sender, RoutedEventArgs e)
+    {
+        _settings.LowBatteryAlert = ChkLowAlert.IsChecked == true;
+        _settings.Save();
+        UpdateBluetooth();
+        ApplyBatteries();
+    }
+
+    /// <summary>手柄、鼠标的电量记在蓝牙设备本身上，耳机的记在「免提」服务上。</summary>
+    static int? BluetoothBattery(DeviceNode d)
+    {
+        if (Cm.GetByte(d.BluetoothDevNode, Keys.BluetoothBattery) is { } own) return own;
+        foreach (uint service in d.BluetoothServices)
+            if (Cm.GetByte(service, Keys.BluetoothBattery) is { } level) return level;
+        return null;
     }
 
     void UpdateBluetooth()
@@ -393,7 +464,7 @@ public partial class MainWindow : Window
         foreach (var d in _devices.Where(d => d.BluetoothDevNode != 0))
         {
             bool online = Cm.GetByte(d.BluetoothDevNode, Keys.BluetoothConnected) is not 0;
-            SetBattery(d, online, Cm.GetByte(d.BluetoothDevNode, Keys.BluetoothBattery), false, false);
+            SetBattery(d, online, BluetoothBattery(d), false, false);
         }
         UpdateShown();
     }
