@@ -39,9 +39,11 @@ The app has no code-signing certificate, so your system will warn you the first 
 | English, Chinese and Japanese interface | ✓ | ✓ |
 | Bluetooth keyboards, mice, headsets and controllers have their own icons | ✓ | ✓ |
 | Adjustable interface size | ✓ | Not yet |
-| Give devices your own names | ✓ | ✓ |
+| Give devices your own names and icons | ✓ | ✓ |
+| Drive transfers: which drives are writing to which drive, and how fast | ✓ | ✓ |
 | Battery level of Logitech wireless devices | ✓ | ✓ |
-| Battery level of some 2.4 GHz mice and keyboards from MCHOSE, ATK, VXE, VGN and others | ✓ | Not yet |
+| Battery level of some mice, keyboards and headsets from Razer, SteelSeries, HyperX, Corsair, Glorious, MCHOSE, ATK, VXE and VGN | ✓ | ✓ |
+| Battery level of PS4 and PS5 controllers plugged in by cable | ✓ | ✓ |
 | Highlight devices with a low battery and notify once | ✓ | ✓ |
 | Battery level of Bluetooth devices | ✓ | ✓ |
 | Live polling rate (Hz) while a mouse or controller is moving | ✓ | Not yet |
@@ -68,6 +70,10 @@ The macOS version is new and has not been tested much. Please open an issue if s
 
 **Renaming a device**: select it in the main window and type in the "Custom name" box on the right. The change applies immediately, and clearing the box restores the original name. Two devices of exactly the same model share one name.
 
+**Changing an icon**: click "Change icon" below the custom name. Pick one of 24 icons or use your own picture. This also helps when the app gets a device type wrong.
+
+**Drive transfers**: when one drive is reading while another is writing, the main window and the sidebar show which drives are writing to which drive, the speed of each, how much has been written and roughly when the drive will be full. Internal drives are included. Click the drive button at the top right of the main window to keep the panel open. You can turn the automatic panel off under "Customize".
+
 ## Privacy
 
 The Windows version goes online only for updates. Once a day it asks GitHub for the latest version number. It sends no user or device information, and you can turn this off under "Customize". The macOS version does not go online. See the [privacy policy](PRIVACY.md) for details. Turning on "Start with Windows" adds one entry to your Windows startup apps, and turning it off removes it. It only counts how many inputs each device sends. It does not read or record which keys you press. Battery levels of 2.4 GHz devices come from read-only queries that do not change device settings.
@@ -77,7 +83,8 @@ The Windows version goes online only for updates. Once a day it asks GitHub for 
 - Live traffic is an estimate based on the data of keyboards, mice, USB drives and audio devices, without USB protocol overhead. Cameras, network adapters and Bluetooth cannot be measured.
 - While the app is in the background, Windows 11 limits high polling rate mice, so the polling rate reads "≥125 Hz" and inputs per second stay at about 125. Keep the main window in front to see the exact rate or run the test.
 - The polling interval is the theoretical minimum latency, not a measured one.
-- Every brand uses its own battery protocol for 2.4 GHz receivers. Supported so far: Logitech, the MCHOSE A7 and A5/AX5 series, the Compx keyboard receiver used by MCHOSE and others (3554:FA09), and ATK, VXE and VGN mice with a Compx chip. Confirmed on real hardware: Logitech G502 X, MCHOSE A7X Ultra and the Compx keyboard receiver. The rest follow public documentation. A sleeping device cannot be read, so its last level is shown.
+- Every brand uses its own battery protocol for 2.4 GHz receivers. Supported so far: Logitech, most Razer wireless mice and keyboards, SteelSeries Aerox and Prime wireless mice and Arctis wireless headsets, HyperX Cloud II, Cloud Alpha and Cloud III S wireless headsets, Corsair Void wireless headsets, Glorious wireless mice, the MCHOSE A7 and A5/AX5 series, the Compx keyboard receiver used by MCHOSE and others (3554:FA09), and ATK, VXE and VGN mice with a Compx chip. Only the Logitech G502 X, MCHOSE A7X Ultra and the Compx keyboard receiver have been confirmed on real hardware, on Windows. The rest follow public documentation, and none have been confirmed on a Mac yet. Please open an issue if yours does not show up. A sleeping device cannot be read, so its last level is shown.
+- Drive transfers are an estimate that matches reads and writes happening at the same time. The system does not say where each file comes from, so when several drives are writing at once the app cannot tell which one writes to which. Copying within a single drive does not open the panel automatically.
 - SD cards are shown only in a USB card reader. Some built-in laptop readers do not use USB and will not appear.
 
 ## Build it yourself

@@ -10,6 +10,10 @@ public sealed class AppSettings
     public Dictionary<string, bool> Shown { get; set; } = new();
     /// <summary>设备标识 → 用户起的名字。</summary>
     public Dictionary<string, string> Names { get; set; } = new();
+    /// <summary>设备标识 → 用户选的图标，写法见 Icons.Choices。自己的图片是 png: 加 Base64。</summary>
+    public Dictionary<string, string> Icons { get; set; } = new();
+    /// <summary>没在拷文件时也显示硬盘传输面板。</summary>
+    public bool TransferPinned { get; set; }
     /// <summary>用户拖出来的设备顺序。</summary>
     public List<OrderItem> Order { get; set; } = new();
     /// <summary>电量降到多少就高亮设备。</summary>
@@ -49,6 +53,7 @@ public sealed class AppSettings
         s.View ??= new();
         s.Shown ??= new();
         s.Names ??= new();
+        s.Icons ??= new();
         s.Order ??= new();
         s.LowBatteryAlerted ??= new();
         s.LowBattery = Math.Clamp(s.LowBattery, MinLowBattery, MaxLowBattery);

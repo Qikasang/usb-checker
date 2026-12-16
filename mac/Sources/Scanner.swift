@@ -128,46 +128,60 @@ enum Scanner {
         return ordered
     }
 
-    /// U 盘和移动硬盘开机以来读写的总字节数，按所在 USB 设备的位置编号返回。
-    static func diskBytes() -> [UInt32: DiskBytes] {
+    /// 所有硬盘开机以来读写的总字节数
+    static func disks() -> [DiskCounter] {
         var iterator: io_iterator_t = 0
-        guard IOServiceGetMatchingServices(kIOMainPortDefault, IOServiceMatching("IOBlockStorageDriver"), &iterator) == KERN_SUCCESS else { return [:] }
+        guard IOServiceGetMatchingServices(kIOMainPortDefault, IOServiceMatching("IOBlockStorageDriver"), &iterator) == KERN_SUCCESS else { return [] }
         defer { IOObjectRelease(iterator) }
-        var result: [UInt32: DiskBytes] = [:]
+        var result: [DiskCounter] = []
         while true {
             let entry = IOIteratorNext(iterator)
             if entry == 0 { break }
             defer { IOObjectRelease(entry) }
             let options = IOOptionBits(kIORegistryIterateRecursively | kIORegistryIterateParents)
-            guard let location = IORegistryEntrySearchCFProperty(entry, kIOServicePlane, "locationID" as CFString, kCFAllocatorDefault, options) as? NSNumber,
-                  let statistics = properties(entry)["Statistics"] as? [String: Any] else { continue }
-            var bytes = result[location.uint32Value] ?? DiskBytes()
-            bytes.read += int(statistics, "Bytes (Read)") ?? 0
-            bytes.written += int(statistics, "Bytes (Write)") ?? 0
-            result[location.uint32Value] = bytes
+            func above(_ key: String) -> Any? { IORegistryEntrySearchCFProperty(entry, kIOServicePlane, key as CFString, kCFAllocatorDefault, options) }
+            var id: UInt64 = 0
+            guard let statistics = properties(entry)["Statistics"] as? [String: Any], IORegistryEntryGetRegistryEntryID(entry, &id) == KERN_SUCCESS else { continue }
+            let model = (above("Device Characteristics") as? [String: Any])?["Product Name"] as? String ?? ""
+            if model == "Disk Image" { continue } // 映像文件本身就在某块盘上，再算一次就重复了
+            result.append(DiskCounter(id: id, model: model.trimmingCharacters(in: .whitespaces), location: (above("locationID") as? NSNumber)?.uint32Value,
+                                      bytes: DiskBytes(read: int(statistics, "Bytes (Read)") ?? 0, written: int(statistics, "Bytes (Write)") ?? 0)))
         }
         return result
     }
 
-    /// USB 硬盘和存储卡上已挂载的分区，按所在 USB 设备的位置编号返回。
-    static func volumes() -> [UInt32: [VolumeInfo]] {
+    /// 已挂载的分区，按所在硬盘（DiskCounter.id）返回
+    static func volumes() -> [UInt64: [VolumeInfo]] {
         guard let session = DASessionCreate(kCFAllocatorDefault) else { return [:] }
         let keys: [URLResourceKey] = [.volumeNameKey, .volumeTotalCapacityKey, .volumeAvailableCapacityKey, .volumeIsLocalKey]
         let urls = FileManager.default.mountedVolumeURLs(includingResourceValuesForKeys: keys, options: [.skipHiddenVolumes]) ?? []
-        let options = IOOptionBits(kIORegistryIterateRecursively | kIORegistryIterateParents)
-        var result: [UInt32: [VolumeInfo]] = [:]
+        var result: [UInt64: [VolumeInfo]] = [:]
         for url in urls {
             guard let values = try? url.resourceValues(forKeys: Set(keys)), values.volumeIsLocal == true,
                   let total = values.volumeTotalCapacity, total > 0, let free = values.volumeAvailableCapacity,
                   let disk = DADiskCreateFromVolumePath(kCFAllocatorDefault, session, url as CFURL) else { continue }
-            let media = DADiskCopyIOMedia(disk)
-            guard media != 0 else { continue }
-            defer { IOObjectRelease(media) }
-            guard let location = IORegistryEntrySearchCFProperty(media, kIOServicePlane, "locationID" as CFString, kCFAllocatorDefault, options) as? NSNumber
-            else { continue }
-            result[location.uint32Value, default: []].append(VolumeInfo(name: values.volumeName ?? url.lastPathComponent, total: total, free: free))
+            guard let id = driver(above: DADiskCopyIOMedia(disk)) else { continue }
+            result[id, default: []].append(VolumeInfo(name: values.volumeName ?? url.lastPathComponent, total: total, free: free))
         }
         return result
+    }
+
+    /// 从分区往上找到它所在的硬盘。会释放传进来的 entry。
+    private static func driver(above entry: io_registry_entry_t) -> UInt64? {
+        var current = entry
+        while current != 0 {
+            if IOObjectConformsTo(current, "IOBlockStorageDriver") != 0 {
+                var id: UInt64 = 0
+                IORegistryEntryGetRegistryEntryID(current, &id)
+                IOObjectRelease(current)
+                return id
+            }
+            var parent: io_registry_entry_t = 0
+            let found = IORegistryEntryGetParentEntry(current, kIOServicePlane, &parent)
+            IOObjectRelease(current)
+            current = found == KERN_SUCCESS ? parent : 0
+        }
+        return nil
     }
 
     /// 苹果自家蓝牙键鼠等设备的电量，按产品名返回。

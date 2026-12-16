@@ -26,9 +26,11 @@ final class Store: ObservableObject {
     private var hidInfo: [UnsafeMutableRawPointer: HIDInfo] = [:]
     private var byHID: [UnsafeMutableRawPointer: Device] = [:]
     private var active: [String: Device] = [:]
-    private var diskTotals: [UInt32: DiskBytes] = [:]
+    let transfer = DiskTransfer()
+    private var diskTotals: [UInt64: DiskBytes] = [:]
     private var volumesReadAt: TimeInterval = 0
     private var volumes: [UInt32: [VolumeInfo]] = [:]
+    private var diskVolumes: [UInt64: [VolumeInfo]] = [:]
     private var lastRates = ProcessInfo.processInfo.systemUptime
     private var logi: [String: LogiReading] = [:]
     private var bluetooth: [BluetoothDevice] = []
@@ -148,7 +150,10 @@ final class Store: ObservableObject {
         for device in mapped.values { Store.markMeasurable(device) }
         devices = found
         others = extra.values.sorted { $0.name < $1.name }
-        for device in all { device.customName = settings.names[device.nameKey] ?? "" }
+        for device in all {
+            device.customName = settings.names[device.nameKey] ?? ""
+            device.customIcon = settings.icons[device.nameKey] ?? ""
+        }
         applyVolumes()
         volumesReadAt = 0
         updatedAt = Date()
@@ -177,6 +182,12 @@ final class Store: ObservableObject {
         for other in all where other.nameKey == device.nameKey { other.customName = name }
         let trimmed = name.trimmingCharacters(in: .whitespaces)
         settings.names[device.nameKey] = trimmed.isEmpty ? nil : trimmed
+    }
+
+    /// 同型号的设备共用一个图标
+    func setIcon(_ device: Device, to icon: String) {
+        for other in all where other.nameKey == device.nameKey { other.customIcon = icon }
+        settings.icons[device.nameKey] = icon.isEmpty ? nil : icon
     }
 
     private func watchUSB() {
@@ -277,8 +288,8 @@ final class Store: ObservableObject {
             active[device.key] = device
             next = device.parent
         }
-        // 休眠的罗技设备突然有输入，说明刚醒，马上重读电量
-        if source.battery?.online == false, Date().timeIntervalSince(lastLogiRead) > 3 { readLogi() }
+        // 休眠的设备突然有输入，说明刚醒，马上重读电量。一直读不到的隔久一点再试。
+        if source.canReadBattery, source.battery?.online != true, Date().timeIntervalSince(lastLogiRead) > (source.battery == nil ? 30 : 3) { readLogi() }
     }
 
     private func updateGlow() {
@@ -302,20 +313,26 @@ final class Store: ObservableObject {
     /// 读 U 盘和移动硬盘的读写量，累加到上级集线器
     private func sampleDisks() {
         let now = ProcessInfo.processInfo.systemUptime
-        let totals = Scanner.diskBytes()
+        let seconds = max(0.1, now - lastRates)
+        let disks = Scanner.disks()
+        var changes: [DiskSample] = []
+        for disk in disks {
+            guard let old = diskTotals[disk.id] else { continue }
+            changes.append(DiskSample(id: disk.id, model: disk.model, read: max(0, disk.bytes.read - old.read), written: max(0, disk.bytes.written - old.written),
+                                      volumes: diskVolumes[disk.id] ?? []))
+        }
+        diskTotals = Dictionary(uniqueKeysWithValues: disks.map { ($0.id, $0.bytes) })
         for device in devices where device.readRate != 0 || device.writeRate != 0 {
             device.readRate = 0
             device.writeRate = 0
         }
-        for (location, total) in totals {
-            guard let device = devices.first(where: { $0.key == "usb:\(location)" }) else { continue }
+        for disk in disks {
+            guard let location = disk.location, let device = devices.first(where: { $0.key == "usb:\(location)" }) else { continue }
             Store.markMeasurable(device)
-            guard let old = diskTotals[location] else { continue }
-            let read = max(0, total.read - old.read), written = max(0, total.written - old.written)
-            guard read + written > 0 else { continue }
-            let seconds = max(0.1, now - lastRates)
-            device.readRate = Double(read) / seconds
-            device.writeRate = Double(written) / seconds
+            guard let change = changes.first(where: { $0.id == disk.id }), change.read + change.written > 0 else { continue }
+            let read = change.read, written = change.written
+            device.readRate += Double(read) / seconds // 一个读卡器可能有几个盘
+            device.writeRate += Double(written) / seconds
             var next: Device? = device
             while let current = next {
                 current.windowBytes += read + written
@@ -324,12 +341,14 @@ final class Store: ObservableObject {
                 next = current.parent
             }
         }
-        diskTotals = totals
         if now - volumesReadAt > 5 {
             volumesReadAt = now
-            volumes = totals.isEmpty ? [:] : Scanner.volumes()
+            diskVolumes = Scanner.volumes()
+            volumes.removeAll()
+            for disk in disks { if let location = disk.location { volumes[location, default: []] += diskVolumes[disk.id] ?? [] } }
             applyVolumes()
         }
+        transfer.update(changes, seconds: seconds)
     }
 
     private func applyVolumes() {
@@ -439,7 +458,7 @@ final class Store: ObservableObject {
         readingLogi = true
         lastLogiRead = Date()
         Thread.detachNewThread { [weak self] in
-            let readings = HidPP.readAll()
+            let readings = HidPP.readAll() + VendorBattery.readAll()
             DispatchQueue.main.async {
                 guard let self = self else { return }
                 self.readingLogi = false
@@ -464,8 +483,14 @@ final class Store: ObservableObject {
     private func applyLogi() {
         for (location, group) in Dictionary(grouping: logi.values, by: { $0.location }) {
             guard let device = devices.first(where: { $0.key == "usb:\(location)" }) else { continue }
+            device.canReadBattery = true
             let sorted = group.sorted { $0.index < $1.index }
-            device.linkedName = sorted.map { $0.name }.joined(separator: " + ")
+            let names = sorted.compactMap(\.name)
+            if !names.isEmpty {
+                device.linkedName = names.joined(separator: " + ")
+            } else if sorted.allSatisfy({ $0.battery.percent == nil && !$0.battery.charging }) {
+                continue // 还没读到过电量：先不显示，等它有输入时再读
+            }
             // 配了多个设备时，显示在线设备里电量最低的
             let online = sorted.filter { $0.battery.online }
             let lowest = online.min { ($0.battery.percent ?? 101) < ($1.battery.percent ?? 101) }

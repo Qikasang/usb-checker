@@ -10,12 +10,15 @@ namespace UsbChecker;
 ///   Compx 键盘接收器：github.com/STANFORDVIBE/kb-battery-tray
 ///   Compx 鼠标（ATK、VXE、VGN 等）：github.com/Techxey/atk-mouse-battery
 /// </summary>
-internal static class VendorBattery
+internal static partial class VendorBattery
 {
     const int ReplyMs = 600;
 
     /// <summary>Find：这个 HID 通道归不归它管。Read：读电量，设备休眠或关机时返回 null。</summary>
-    sealed record Protocol(Func<int, int, HidCaps, bool> Find, Func<string, HidCaps, Task<(int Percent, bool Charging)?>> Read);
+    sealed record Protocol(Func<int, int, HidCaps, bool> Find, Func<string, HidCaps, Task<Level?>> Read);
+
+    /// <summary>Percent 为空 = 正在充电，但设备这时报不出电量。</summary>
+    internal sealed record Level(int? Percent, bool Charging);
 
     static readonly int[] MchoseA7 =
     {
@@ -38,12 +41,12 @@ internal static class VendorBattery
         foreach (var path in Hid.GetPaths())
         {
             if (Id(path, "vid_") is not { } vid || Id(path, "pid_") is not { } pid) continue;
-            if (Hid.GetCaps(path) is not { UsagePage: >= 0xFF00 } caps) continue;
-            if (Protocols.FirstOrDefault(p => p.Find(vid, pid, caps)) is not { } protocol) continue;
+            if (Hid.GetCaps(path) is not { } caps) continue;
+            if (Protocols.Concat(Brands).FirstOrDefault(p => p.Find(vid, pid, caps)) is not { } protocol) continue;
             if (Hid.FindUsbOwner(path) is not { } owner) continue;
             if (result.TryGetValue(owner, out var known) && known.Online) continue;
 
-            (int Percent, bool Charging)? r = null;
+            Level? r = null;
             try { r = await protocol.Read(path, caps).ConfigureAwait(false); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or OperationCanceledException) { } // 读不到就不显示电量
             result[owner] = new BatteryReading(owner, 0, null, r != null, r?.Percent, r?.Charging ?? false, false);
@@ -52,7 +55,7 @@ internal static class VendorBattery
     }
 
     /// <summary>请求和应答除了开头的报文号，每个字节都取反。休眠时应答里没有厂商号。</summary>
-    static async Task<(int, bool)?> ReadMchoseA7(string path, HidCaps caps)
+    static async Task<Level?> ReadMchoseA7(string path, HidCaps caps)
     {
         const byte report = 0x11, command = 0x06;
         var request = new byte[caps.FeatureLength];
@@ -71,7 +74,7 @@ internal static class VendorBattery
         return null;
     }
 
-    internal static (int, bool)? ParseMchoseA7(byte[] r)
+    internal static Level? ParseMchoseA7(byte[] r)
     {
         int At(int i) => r[i] ^ 0xFF;
         if (r[0] != 0x11 || At(1) != 0x06 || (At(2) | At(3) << 8) is not (0x3837 or 0x5253)) return null;
@@ -79,7 +82,9 @@ internal static class VendorBattery
         return linked ? Valid(At(11), At(12) == 1) : null;
     }
 
-    static async Task<(int, bool)?> ReadMchoseA5(string path, HidCaps caps)
+    static Task<Level?> ReadMchoseA5(string path, HidCaps caps) => ReadFeature83(path, caps, ParseMchoseA5);
+
+    static async Task<Level?> ReadFeature83(string path, HidCaps caps, Func<byte[], Level?> parse)
     {
         var request = new byte[caps.FeatureLength];
         request[3] = 2; request[4] = 2; request[6] = 0x83;
@@ -89,47 +94,66 @@ internal static class VendorBattery
             if (!Hid.SetFeature(h, request)) return null;
             await Task.Delay(60).ConfigureAwait(false);
             var r = new byte[caps.FeatureLength];
-            if (Hid.GetFeature(h, r) && ParseMchoseA5(r) is { } found) return found;
+            if (Hid.GetFeature(h, r) && parse(r) is { } found) return found;
         }
         return null;
     }
 
-    internal static (int, bool)? ParseMchoseA5(byte[] r) => r[6] == 0x83 ? Valid(r[8], r[7] == 1) : null;
+    internal static Level? ParseMchoseA5(byte[] r) => r[6] == 0x83 ? Valid(r[8], r[7] == 1) : null;
 
-    static Task<(int, bool)?> ReadCompxKeyboard(string path, HidCaps caps)
+    static Task<Level?> ReadCompxKeyboard(string path, HidCaps caps)
     {
         var request = new byte[20];
         request[0] = 0x13; request[1] = 0x4A; request[19] = 0x5D; // 最后一位是前面的和
-        return Ask(path, request, ParseCompxKeyboard);
+        return Talk(path, caps, (request, ParseCompxKeyboard));
     }
 
-    internal static (int, bool)? ParseCompxKeyboard(byte[] r) =>
+    internal static Level? ParseCompxKeyboard(byte[] r) =>
         r[0] == 0x13 && r[1] == 0x4A && (byte)r.Take(19).Sum(b => b) == r[19] ? Valid(r[5], (r[6] & 0x10) != 0) : null;
 
-    static Task<(int, bool)?> ReadCompxMouse(string path, HidCaps caps)
+    static Task<Level?> ReadCompxMouse(string path, HidCaps caps)
     {
         var request = new byte[17];
         request[0] = 0x08; request[1] = 0x04; request[16] = 0x49; // 所有字节加起来是 0x55
-        return Ask(path, request, ParseCompxMouse);
+        return Talk(path, caps, (request, ParseCompxMouse));
     }
 
-    internal static (int, bool)? ParseCompxMouse(byte[] r) =>
+    internal static Level? ParseCompxMouse(byte[] r) =>
         r[0] == 0x08 && r[1] == 0x04 && (byte)r.Sum(b => b) == 0x55 ? Valid(r[6], r[7] == 1) : null;
 
     /// <summary>休眠时有的设备回 0%，不能当成没电了。</summary>
-    static (int, bool)? Valid(int percent, bool charging) => percent is > 0 and <= 100 ? (percent, charging) : null;
+    static Level? Valid(int percent, bool charging) => percent is > 0 and <= 100 ? new(percent, charging) : null;
 
-    /// <summary>发一条查询，在收到的报文里找应答。</summary>
-    static async Task<(int, bool)?> Ask(string path, byte[] request, Func<byte[], (int, bool)?> parse)
+    static async Task<Level?> Talk(string path, HidCaps caps, (byte[]? Request, Func<byte[], Level?> Parse) step)
+    {
+        Level? found = null;
+        await Talk(path, caps, (step.Request, r => (found = step.Parse(r)) != null ? 0 : null)).ConfigureAwait(false);
+        return found;
+    }
+
+    /// <summary>逐条发查询，在收到的报文里找应答。不是应答的报文 Parse 返回 null，跳过。Request 为空 = 只听。</summary>
+    static async Task<int[]?> Talk(string path, HidCaps caps, params (byte[]? Request, Func<byte[], int?> Parse)[] steps)
     {
         using var stream = new FileStream(Hid.Open(path, true), FileAccess.ReadWrite, 0, true);
-        using var timeout = new CancellationTokenSource(ReplyMs);
-        await stream.WriteAsync(request, timeout.Token).ConfigureAwait(false);
-        while (true)
+        var answers = new int[steps.Length];
+        for (int i = 0; i < steps.Length; i++)
         {
-            var r = new byte[request.Length];
-            if (await stream.ReadAsync(r, timeout.Token).ConfigureAwait(false) == r.Length && parse(r) is { } found) return found;
+            using var timeout = new CancellationTokenSource(ReplyMs);
+            if (steps[i].Request is { } request)
+            {
+                var padded = new byte[caps.OutputLength]; // Windows 要求正好这么长
+                request.CopyTo(padded, 0);
+                await stream.WriteAsync(padded, timeout.Token).ConfigureAwait(false);
+            }
+            int? answer = null;
+            while (answer == null)
+            {
+                var r = new byte[Math.Max(caps.InputLength, 64)];
+                if (await stream.ReadAsync(r.AsMemory(0, caps.InputLength), timeout.Token).ConfigureAwait(false) > 0) answer = steps[i].Parse(r);
+            }
+            answers[i] = answer.Value;
         }
+        return answers;
     }
 
     static int? Id(string path, string key)

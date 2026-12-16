@@ -79,6 +79,13 @@ public partial class SidebarWindow : Window
         EmptyText.Visibility = devices.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
+    /// <summary>硬盘之间拷文件时，在设备下面显示从哪里写到哪里。</summary>
+    internal void ShowTransfer(DiskTransfer transfer, bool show)
+    {
+        TransferPanel.DataContext = transfer;
+        TransferPanel.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+    }
+
     // ---- 锁定 ----
 
     public void SetLocked(bool locked)

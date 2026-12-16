@@ -9,12 +9,14 @@
     <DataTemplate x:Key="IconTile">
         <Grid Width="32" Height="32">
             <Border CornerRadius="9" Background="{Binding TileBrush}" Opacity="0.2"/>
-            <TextBlock Text="{Binding Icon}" FontFamily="{StaticResource IconFont}" FontSize="16" Foreground="{Binding TileBrush}"
+            <TextBlock Text="{Binding IconGlyph}" FontFamily="{StaticResource IconFont}" FontSize="16" Foreground="{Binding TileBrush}"
                        HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            <Image Source="{Binding IconPicture}" Margin="3" RenderOptions.BitmapScalingMode="HighQuality"/>
             <Grid Visibility="{Binding ShowGlow, Source={x:Static local:ViewOptions.Current}, Converter={StaticResource BoolToVis}}">
                 <Border CornerRadius="9" Background="{StaticResource Accent}" Opacity="{Binding Glow}"/>
-                <TextBlock Text="{Binding Icon}" FontFamily="{StaticResource IconFont}" FontSize="16" Foreground="#0B1018" Opacity="{Binding Glow}"
+                <TextBlock Text="{Binding IconGlyph}" FontFamily="{StaticResource IconFont}" FontSize="16" Foreground="#0B1018" Opacity="{Binding Glow}"
                            HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                <Image Source="{Binding IconPicture}" Margin="3" Opacity="{Binding Glow}" RenderOptions.BitmapScalingMode="HighQuality"/>
             </Grid>
         </Grid>
     </DataTemplate>
@@ -37,5 +39,18 @@
                 <Setter TargetName="Label" Property="Foreground" Value="{StaticResource Danger}"/>
             </DataTrigger>
         </DataTemplate.Triggers>
+    </DataTemplate>
+
+    <!-- 硬盘传输：一块盘一行 -->
+    <DataTemplate x:Key="TransferRow" DataType="{x:Type local:TransferLine}">
+        <StackPanel Margin="0,4">
+            <DockPanel>
+                <TextBlock DockPanel.Dock="Right" Text="{Binding RateText}" Foreground="{StaticResource Accent}" Margin="8,0,0,0"/>
+                <TextBlock Text="{Binding Name}" ToolTip="{Binding Name}" TextTrimming="CharacterEllipsis"/>
+            </DockPanel>
+            <ProgressBar Style="{StaticResource Bar}" Height="4" Value="{Binding Share, Mode=OneWay}" Foreground="{Binding BarBrush}"
+                         Visibility="{Binding HasBar, Converter={StaticResource BoolToVis}}"/>
+            <TextBlock Text="{Binding TotalText}" FontSize="11" Foreground="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,3,0,0"/>
+        </StackPanel>
     </DataTemplate>
 </ResourceDictionary>

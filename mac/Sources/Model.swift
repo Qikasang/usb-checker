@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 import SwiftUI
 
 enum DeviceKind {
@@ -95,7 +95,12 @@ final class Device: ObservableObject, Identifiable {
     @Published var linkedName: String?
     /// 用户起的名字，空 = 用原名
     @Published var customName = ""
+    /// 用户选的图标，见 CustomIcon，空 = 用原来的。kind 仍然是设备真正的类型。
+    @Published var customIcon = "" { didSet { if customIcon != oldValue { picture = CustomIcon.decode(customIcon) } } }
+    @Published private(set) var picture: NSImage?
     @Published var battery: Battery?
+    /// 电量要主动去问的设备
+    var canReadBattery = false
 
     /// 最近一秒的流量（字节/秒）
     @Published var bytesPerSecond: Double = 0
@@ -129,6 +134,10 @@ final class Device: ObservableObject, Identifiable {
         self.kind = kind
         self.props = props
     }
+
+    private var chosenIcon: CustomIcon.Choice? { customIcon.isEmpty ? nil : CustomIcon.choices.first { $0.id == customIcon } }
+    var symbol: String { chosenIcon?.symbol ?? kind.symbol }
+    var color: Color { chosenIcon.map { Color(hex: $0.color) } ?? kind.color }
 
     /// 设备换了 USB 口名字仍然跟着走；Hub 按所在位置区分
     var nameKey: String { isHub ? key : prefKey }
@@ -202,6 +211,12 @@ final class AppSettings: ObservableObject {
     @Published var sidebarOnLeft = false
     /// 设备标识 → 用户起的名字
     @Published var names: [String: String] { didSet { store.set(names, forKey: "names") } }
+    /// 设备标识 → 用户选的图标
+    @Published var icons: [String: String] { didSet { store.set(icons, forKey: "icons") } }
+    /// 硬盘之间拷文件时自动显示传输面板
+    @Published var showTransfer: Bool { didSet { store.set(showTransfer, forKey: "showTransfer") } }
+    /// 没在拷文件时也显示
+    @Published var transferPinned: Bool { didSet { store.set(transferPinned, forKey: "transferPinned") } }
     @Published var hidden: Set<String> { didSet { store.set(Array(hidden), forKey: "hidden") } }
 
     /// 用户拖出来的设备顺序，见 DeviceOrder
@@ -217,7 +232,7 @@ final class AppSettings: ObservableObject {
     init(saved: UserDefaults = .standard) {
         store = saved
         saved.register(defaults: ["showRate": true, "showSpeed": false, "showBattery": true, "showGlow": true, "showStorage": true, "sidebarWidth": 246.0,
-                                  "lowBattery": 20, "lowBatteryAlert": true])
+                                  "lowBattery": 20, "lowBatteryAlert": true, "showTransfer": true])
         let chosen = saved.string(forKey: "language") ?? ""
         language = chosen
         Lang.set(chosen)
@@ -231,6 +246,9 @@ final class AppSettings: ObservableObject {
         sidebarWidth = saved.double(forKey: "sidebarWidth")
         sidebarHeight = saved.double(forKey: "sidebarHeight")
         names = (saved.dictionary(forKey: "names") as? [String: String]) ?? [:]
+        icons = (saved.dictionary(forKey: "icons") as? [String: String]) ?? [:]
+        showTransfer = saved.bool(forKey: "showTransfer")
+        transferPinned = saved.bool(forKey: "transferPinned")
         hidden = Set(saved.stringArray(forKey: "hidden") ?? [])
         order = (saved.array(forKey: "order") as? [[String]]) ?? []
         lowBattery = min(max(saved.integer(forKey: "lowBattery"), AppSettings.lowBatteryRange.lowerBound), AppSettings.lowBatteryRange.upperBound)

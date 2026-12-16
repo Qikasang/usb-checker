@@ -258,7 +258,7 @@ public partial class MainWindow : Window
         double scale = _settings.Scale;
         var screen = SystemParameters.WorkArea;
         ((FrameworkElement)Content).LayoutTransform = new System.Windows.Media.ScaleTransform(scale, scale);
-        MinWidth = Math.Min(820 * scale, screen.Width);
+        MinWidth = Math.Min(870 * scale, screen.Width);
         MinHeight = Math.Min(460 * scale, screen.Height);
         PickPanel.MaxHeight = (screen.Height - 24) / scale; // 小屏幕上放不下时可以滚动
         UiSizeText.Text = Lang.T("界面大小 {0}%", _settings.UiSize);
@@ -271,95 +271,6 @@ public partial class MainWindow : Window
         try { AutoStart.Enabled = ChkAutoStart.IsChecked == true; }
         catch (Exception ex) when (ex is UnauthorizedAccessException or System.Security.SecurityException) { } // 被公司策略或安全软件拦住
         ChkAutoStart.IsChecked = AutoStart.Enabled;
-    }
-
-    // ---- 更新 ----
-
-    Release? _update;
-    Version? _announced;
-    bool _updating;
-    DateTime _lastUpdateCheck;
-
-    async Task AutoCheckUpdateAsync()
-    {
-        if (!Updater.Enabled || !_settings.CheckUpdates || AppSettings.ReadOnly || _updating || DateTime.UtcNow - _lastUpdateCheck < TimeSpan.FromHours(24)) return;
-        _lastUpdateCheck = DateTime.UtcNow;
-        try { ShowUpdate(await Updater.CheckAsync()); }
-        catch (Exception ex) when (IsUpdateError(ex)) { } // 自动检查失败不打扰用户，明天再试
-    }
-
-    static bool IsUpdateError(Exception ex) => ex is System.Net.Http.HttpRequestException or OperationCanceledException or IOException or InvalidDataException or UnauthorizedAccessException;
-
-    void ShowUpdate(Release? release)
-    {
-        _update = release;
-        BtnUpdate.Visibility = release != null ? Visibility.Visible : Visibility.Collapsed;
-        if (release == null) return;
-        UpdateText.Text = Lang.T("更新到 {0}", release.Version);
-        UpdateTitle.Text = Lang.T("有新版本 {0}", release.Version);
-        UpdateInfo.Text = Lang.T("现在是 {0}。下载约 {1} MB，换好后软件会自动重新打开，设置都保留。", Updater.Current, Math.Max(1, release.Size / 1_000_000));
-        if (_announced == release.Version || IsVisible || AppSettings.ReadOnly) return;
-        _announced = release.Version; // 主窗口没开着时，每个版本只提醒一次
-        _tray.ShowBalloonTip(5000, Lang.T("有新版本 {0}", release.Version), Lang.T("打开主窗口，点右上角的更新按钮。"), System.Windows.Forms.ToolTipIcon.None);
-    }
-
-    void OnUpdate(object sender, RoutedEventArgs e) => UpdatePopup.IsOpen = true;
-
-    void OnUpdatePage(object sender, RoutedEventArgs e) => Process.Start(new ProcessStartInfo(Updater.ReleasesPage) { UseShellExecute = true });
-
-    void OnAutoUpdate(object sender, RoutedEventArgs e)
-    {
-        _settings.CheckUpdates = ChkAutoUpdate.IsChecked == true;
-        _settings.Save();
-    }
-
-    async void OnCheckUpdate(object sender, RoutedEventArgs e)
-    {
-        BtnCheckUpdate.IsEnabled = false;
-        CheckUpdateText.Text = Lang.T("正在检查…");
-        try
-        {
-            var found = await Updater.CheckAsync();
-            _lastUpdateCheck = DateTime.UtcNow;
-            ShowUpdate(found);
-            CheckUpdateText.Text = found == null ? Lang.T("已经是最新版本 {0}", Updater.Current) : Lang.T("有新版本 {0}", found.Version);
-            if (found != null) { PickPopup.IsOpen = false; UpdatePopup.IsOpen = true; }
-        }
-        catch (Exception ex) when (IsUpdateError(ex)) { CheckUpdateText.Text = Lang.T("连不上 GitHub，请稍后再试。"); }
-        finally { BtnCheckUpdate.IsEnabled = true; }
-    }
-
-    async void OnInstallUpdate(object sender, RoutedEventArgs e)
-    {
-        if (_updating || _update is not { } release || Environment.ProcessPath is not { } exe) return;
-        _updating = true;
-        BtnInstall.IsEnabled = false;
-        UpdateProgress.Value = 0;
-        UpdateProgress.Visibility = Visibility.Visible;
-        UpdateInfo.Text = Lang.T("正在下载…");
-        try
-        {
-            var progress = new Progress<double>(p => UpdateProgress.Value = p);
-            string fresh = await Task.Run(() => Updater.DownloadAsync(release, exe, progress, CancellationToken.None));
-            Updater.Install(fresh, exe, release.Version);
-            Quit();
-        }
-        catch (Exception ex) when (IsUpdateError(ex))
-        {
-            UpdateInfo.Text = ex switch
-            {
-                InvalidDataException => Lang.T("下载的文件核对不上，没有安装。请稍后再试。"),
-                UnauthorizedAccessException => Lang.T("这个文件夹不允许修改，请点「打开下载页面」自己下载。"),
-                System.Net.Http.HttpRequestException or OperationCanceledException => Lang.T("连不上 GitHub，请稍后再试。"),
-                _ => Lang.T("没有更新成功，现在的版本不受影响。请点「打开下载页面」自己下载。"),
-            };
-        }
-        finally
-        {
-            _updating = false;
-            BtnInstall.IsEnabled = true;
-            UpdateProgress.Visibility = Visibility.Collapsed;
-        }
     }
 
     void OnHideInTree(object sender, RoutedEventArgs e)
@@ -516,7 +427,7 @@ public partial class MainWindow : Window
             if (mine.Any(r => r.Name != null)) d.LinkedName = string.Join(" + ", mine.Select(r => r.Name));
             // 一个接收器配了多个设备时，显示在线设备里电量最低的
             var r = mine.Where(r => r.Online).OrderBy(r => r.Percent ?? 101).FirstOrDefault() ?? mine[0];
-            if (r.Name != null || r.Percent != null) SetBattery(d, r.Online, r.Percent, r.Charging, r.Approximate);
+            if (r.Name != null || r.Percent != null || r.Charging) SetBattery(d, r.Online, r.Percent, r.Charging, r.Approximate);
             else d.Online = false; // 还没读到过电量：先不显示，等它有输入时再读
         }
     }
@@ -652,6 +563,8 @@ public partial class MainWindow : Window
             foreach (var (key, io) in _traffic.DiskActivity)
                 if (OwnerDevice(key) is { } d) { d.ReadRate += io.Read / seconds; d.WriteRate += io.Written / seconds; }
             ApplyVolumes();
+            _transfer.Update(_traffic.AllDisks, seconds);
+            ShowTransfer();
             foreach (var (key, bytes) in sample)
                 for (var n = _byId.GetValueOrDefault(key); n != null; n = n.Parent)
                 {
@@ -752,6 +665,7 @@ public partial class MainWindow : Window
         {
             n.CustomName = _settings.Names.GetValueOrDefault(n.NameKey) ?? "";
             n.CustomNameChanged = OnCustomNameChanged;
+            n.CustomIcon = _settings.Icons.GetValueOrDefault(n.NameKey) ?? "";
         }
         foreach (var d in _devices)
         {

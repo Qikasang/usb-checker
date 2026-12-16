@@ -5,7 +5,8 @@ import IOKit.hid
 struct LogiReading {
     let location: UInt32
     let index: UInt8
-    var name: String
+    /// 空 = 沿用 USB 设备名
+    var name: String?
     var battery: Battery
 }
 

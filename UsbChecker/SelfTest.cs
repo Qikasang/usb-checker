@@ -184,7 +184,7 @@ public partial class MainWindow
         double popup = (PickPanel.PointToScreen(new Point(100, 0)).X - PickPanel.PointToScreen(new Point(0, 0)).X) / (PointToScreen(new Point(100, 0)).X - PointToScreen(new Point(0, 0)).X);
         double tall = PickPanel.ActualHeight * popup;
         Check($"界面 150% 时「自定义」也放大到 {popup:0.00} 倍，高 {tall:0}，放得下", Math.Abs(popup - 1.5) < 0.02 && tall <= SystemParameters.WorkArea.Height);
-        Check("界面 150% 时主窗口顶栏和详情没有被挤出去", BtnPick.TranslatePoint(new Point(BtnPick.ActualWidth, 0), this).X <= ActualWidth && ActualWidth >= Math.Min(820 * 1.5, SystemParameters.WorkArea.Width) - 1);
+        Check("界面 150% 时主窗口顶栏和详情没有被挤出去", BtnPick.TranslatePoint(new Point(BtnPick.ActualWidth, 0), this).X <= ActualWidth && ActualWidth >= Math.Min(870 * 1.5, SystemParameters.WorkArea.Width) - 1);
         Shot((FrameworkElement)Content, "window-150.png");
         Shot(PickPanel, "picker-150.png");
         PickPopup.IsOpen = false;
@@ -473,14 +473,109 @@ public partial class MainWindow
         // 真机应答，按十六进制原样保存
         static byte[] Frame(string hex, int length) { var b = new byte[length]; Convert.FromHexString(hex).CopyTo(b, 0); return b; }
         var a7 = Frame("11F9C8C7EEBFE1FAFCFFF6B5FFB4FF", 65);
-        Check("迈从 A7X Ultra 电量：74%", VendorBattery.ParseMchoseA7(a7) == (74, false));
+        Check("迈从 A7X Ultra 电量：74%", VendorBattery.ParseMchoseA7(a7) == new VendorBattery.Level(74, false));
         a7[2] = a7[3] = 0xFF;
         Check("迈从 A7X Ultra 休眠时不显示电量", VendorBattery.ParseMchoseA7(a7) == null);
         Check("迈从 AX5 休眠时回 0%，不当成没电", VendorBattery.ParseMchoseA5(Frame("00A00002020083", 65)) == null);
-        Check("Compx 键盘电量：100%", VendorBattery.ParseCompxKeyboard(Frame("134A0100026401000000000000000000000000C5", 20)) == (100, false));
+        Check("Compx 键盘电量：100%", VendorBattery.ParseCompxKeyboard(Frame("134A0100026401000000000000000000000000C5", 20)) == new VendorBattery.Level(100, false));
         Check("Compx 键盘应答校验不对就不用", VendorBattery.ParseCompxKeyboard(Frame("134A0100026301000000000000000000000000C5", 20)) == null);
         // 下面这条来自公开资料，不是真机
-        Check("Compx 鼠标电量：35%", VendorBattery.ParseCompxMouse(Frame("0804000000022300 0E94000000000000 82".Replace(" ", ""), 17)) == (35, false));
+        Check("Compx 鼠标电量：35%", VendorBattery.ParseCompxMouse(Frame("0804000000022300 0E94000000000000 82".Replace(" ", ""), 17)) == new VendorBattery.Level(35, false));
+
+        // 下面这些没有真机，按公开资料里的格式拼出来
+        static VendorBattery.Level Lv(int? percent, bool charging) => new(percent, charging);
+        Check("雷蛇：查询电量的命令和 OpenRazer 一致", Convert.ToHexString(VendorBattery.RazerRequest(0x1F, 0x80))[..18] == "00001F000000020780" && VendorBattery.RazerRequest(0x1F, 0x80)[89] == 0x85);
+        var razer = VendorBattery.RazerRequest(0x1F, 0x80);
+        razer[1] = 2; razer[10] = 204; razer[89] ^= 204;
+        Check("雷蛇：204/255 是 80%", VendorBattery.ParseRazer(razer, 0x80, false) is { } raw && Math.Round(raw / 2.55) == 80);
+        Check("雷蛇：答的是别的命令、校验不对、正忙时都不用", VendorBattery.ParseRazer(razer, 0x84, false) == null && VendorBattery.ParseRazer(razer.Select((b, i) => i == 10 ? (byte)9 : b).ToArray(), 0x80, false) == null
+            && VendorBattery.ParseRazer(razer.Select((b, i) => i == 1 ? (byte)1 : b).ToArray(), 0x80, false) == null);
+        Check("雷蛇：认得 Viper V3 Pro SE 插线和接收器，不认识的型号不去问", VendorBattery.RazerTransaction(0xDE) == 0x1F && VendorBattery.RazerTransaction(0xDF) == 0x1F && VendorBattery.RazerTransaction(0x0001) == 0);
+        Check("赛睿鼠标：50% 正在充电，关机时没有电量", VendorBattery.ParseSteelMouse(Frame("00928B", 64), 0x92) == Lv(50, true) && VendorBattery.ParseSteelMouse(Frame("00D200", 64), 0xD2) == null);
+        Check("赛睿耳机：各型号", VendorBattery.ParseArctis1(Frame("06120340", 64)) == Lv(64, false) && VendorBattery.ParseArctis1(Frame("06120140", 64)) == null
+            && VendorBattery.ParseArctis9(Frame("00AA01009A00", 64)) == Lv(100, false) && VendorBattery.ParseArctis7Plus(Frame("00B0000301", 64)) == Lv(75, true)
+            && VendorBattery.ParseNova5(Frame("00B003005001", 64)) == Lv(80, true) && VendorBattery.ParseNova5(Frame("00B002005001", 64)) == null
+            && VendorBattery.ParseNova7(Frame("00B0000203", 64), 25) == Lv(50, false) && VendorBattery.ParseNova7(Frame("00B0004203", 64), 1) == Lv(66, false) && VendorBattery.ParseNova7(Frame("00B0004200", 64), 1) == null
+            && VendorBattery.ParseNovaPro(Frame("06B000000000040000000000000000" + "08", 64)) == Lv(50, false));
+        Check("海盗船 Void：麦克风抬起时电量也对", VendorBattery.ParseCorsairVoid(Frame("6400CB0001", 64)) == Lv(75, false) && VendorBattery.ParseCorsairVoid(Frame("6400CB0000", 64)) == null);
+        Check("Glorious：60%，休眠时不显示", VendorBattery.ParseGlorious(Frame("00A100020200" + "83003C", 65)) == Lv(60, false) && VendorBattery.ParseGlorious(Frame("00A400020200" + "83003C", 65)) == null);
+        var pad = new byte[64]; pad[0] = 1; pad[53] = 0x17; pad[30] = 0x1B;
+        Check("PS5 手柄 75% 正在充电，PS4 手柄充满", VendorBattery.ParseDualSense(pad) == Lv(75, true) && VendorBattery.ParseDualShock4(pad) == Lv(100, true));
+
+        // 硬盘传输：用假的读写速度检查，不动真的硬盘
+        const long MB = 1 << 20, GB = 1 << 30;
+        var ssd = new[] { new VolumeLine("E: 成片", 2000 * GB, 600 * GB) };
+        DiskSample Dk(string key, long read, long write, params VolumeLine[] v) => new(key, key + " 型号", read * MB, write * MB, v.Length > 0 ? v : new[] { new VolumeLine(key, 1000 * GB, 500 * GB) });
+        var moving = new DiskTransfer();
+        for (int i = 0; i < 5; i++) moving.Update(new[] { Dk("C:", 2, 3), Dk("D: 素材 1", 120, 0), Dk("F: 素材 2", 80, 0), Dk("G:", 0, 0), Dk("E:", 1, 200, ssd) }, 1);
+        Check($"硬盘传输：两块盘同时写进一块（{string.Join("，", moving.Sources.Select(x => x.Name + " " + x.RateText))}；{string.Join("，", moving.Destinations.Select(x => x.Name + " " + x.RateText + " " + x.TotalText))}）",
+            moving.IsCopying && moving.Sources.Select(x => x.Name).SequenceEqual(new[] { "D: 素材 1", "F: 素材 2" }) && moving.Destinations.Single().Name == "E: 成片" && moving.Destinations[0].RateText == "写 200 MB/s");
+        Check("硬盘传输：累计量和写满时间", moving.Sources[0].TotalText == "已读 600 MB" && moving.Destinations[0].TotalText == "已写 1000 MB · 剩 600 GB · 约 51 分钟写满");
+        foreach (bool pinned in new[] { false, true })
+        {
+            _rateTimer.Stop();
+            foreach (var p in new[] { _transfer }) for (int i = 0; i < 5; i++) p.Update(new[] { Dk("C:", 2, 3), Dk("D: 素材 1", 120, 0), Dk("F: 素材 2", 80, 0), Dk("E:", 1, 200, ssd) }, 1);
+            _settings.TransferPinned = pinned;
+            ShowTransfer();
+            await Task.Delay(300);
+            Check(pinned ? "硬盘传输：固定显示" : "硬盘传输：开始拷文件时自动出现", TransferPanel.IsVisible);
+        }
+        foreach (var code in new[] { "ja", "en", "zh" })
+        {
+            Lang.Current.Set(code);
+            _transfer.Update(new[] { Dk("C:", 2, 3), Dk("D: 素材 1", 120, 0), Dk("F: 素材 2", 80, 0), Dk("E:", 1, 200, ssd) }, 1);
+            await Task.Delay(200);
+            Shot((FrameworkElement)Content, $"window-transfer-{code}.png");
+            ShowSidebar();
+            await Task.Delay(400);
+            Shot((FrameworkElement)_sidebar.Content, $"sidebar-transfer-{code}.png");
+            ShowMain();
+            await Task.Delay(200);
+        }
+        OnTransferClose(this, new RoutedEventArgs());
+        Check("硬盘传输：收起后这次不再弹出", !TransferPanel.IsVisible && !_settings.TransferPinned);
+        for (int i = 0; i < 12; i++) moving.Update(new[] { Dk("C:", 0, 1), Dk("D: 素材 1", 0, 0), Dk("E:", 0, 0, ssd) }, 1);
+        Check("硬盘传输：拷完几秒后恢复空闲", !moving.IsCopying && moving.Sources.Count == 0);
+        for (int i = 0; i < 5; i++) moving.Update(new[] { Dk("C:", 1, 0), Dk("E:", 0, 100, ssd) }, 1);
+        Check("硬盘传输：没有盘在读时写明是其他来源，不会自动弹出", moving.Sources.Single().Name == "其他来源" && !moving.IsCopying);
+        Check("硬盘传输：新的一次重新累计", moving.Destinations[0].TotalText.StartsWith("已写 500 MB"));
+        OnTransfer(this, new RoutedEventArgs());
+        for (int i = 0; i < 12; i++) _transfer.Update(Array.Empty<DiskSample>(), 1);
+        await Task.Delay(200);
+        Shot((FrameworkElement)Content, "window-transfer-idle.png");
+        Check("硬盘传输：空闲时点按钮能打开，再点收起", TransferPanel.IsVisible);
+        OnTransfer(this, new RoutedEventArgs());
+        Check("硬盘传输：按钮再点一下收起", !TransferPanel.IsVisible);
+        _rateTimer.Start();
+        await Task.Delay(2500);
+        t.AppendLine("真实硬盘：" + string.Join("；", _traffic.AllDisks.Select(d => $"{d.Model}（{string.Join("，", d.Volumes.Select(v => v.Name))}）")));
+        Check("能看到系统盘的读写", _traffic.AllDisks.Any(d => d.Volumes.Any(v => v.Name.StartsWith(Environment.SystemDirectory[..2]))));
+
+        // 自定义图标
+        var iconed = _devices.First(d => d.Shown && d.HasSpeed && !d.IsStorage);
+        string normal = iconed.IconGlyph;
+        iconed.IsSelected = true;
+        await Task.Delay(300);
+        OnIcon(this, new RoutedEventArgs());
+        await Task.Delay(300);
+        Shot(IconPanel, "icons.png");
+        Check("图标：能打开选择面板，每个图标都有译名", IconPopup.IsOpen && IconList.Children.Count == Icons.Choices.Length);
+        SetIcon(iconed, "heart");
+        await RefreshAsync();
+        iconed = _byId[iconed.Key];
+        Check("图标：换了以后重新扫描还在，设备类型不变", iconed.IconGlyph == "\uEB52" && iconed.Icon == normal && !IconPopup.IsOpen);
+        string picture = Path.Combine(dir, "icon-test.png");
+        using (var ico = Application.GetResourceStream(new Uri("pack://application:,,,/app.ico")).Stream)
+        using (var file = File.Create(picture)) ico.CopyTo(file);
+        SetIcon(iconed, Icons.EncodePicture(picture)!);
+        Check("图标：自己的图片缩到 96 以内", iconed.IconPicture is { Width: <= 96.5 } && iconed.IconGlyph == "");
+        iconed.IsSelected = true;
+        await Task.Delay(300);
+        Shot((FrameworkElement)Content, "window-icon.png");
+        Check("图标：打不开的文件不会用", Icons.EncodePicture(Path.Combine(dir, "tree.txt")) == null && Icons.DecodePicture("png:坏的") == null);
+        SetIcon(iconed, "");
+        Check("图标：恢复原来的", iconed.IconGlyph == normal && _settings.Icons.Count == 0);
+        Check("新功能的文字都有译文" + string.Join(" | ", Lang.Missing.Keys), Lang.Missing.IsEmpty);
         foreach (var r in _batteries.Values) t.AppendLine(r.ToString());
         File.WriteAllText(Path.Combine(dir, "selftest.txt"), t.ToString());
         Close();

@@ -136,6 +136,11 @@ enum SelfTest {
             customize.close()
         }
 
+        settings.language = "zh"
+        batteries()
+        transfer(store, settings, window, panel, folder)
+        icons(store, settings, mouse, window, folder)
+
         // 登录后自动启动。已经开着的话不动用户的设置。
         if !AutoStart.isOn {
             do {
@@ -151,6 +156,96 @@ enum SelfTest {
         UserDefaults.standard.removePersistentDomain(forName: suite)
         print(failed == 0 ? "全部通过" : "\(failed) 项没通过")
         exit(failed == 0 ? 0 : 1)
+    }
+
+    // MARK: 电量格式
+
+    private static func batteries() {
+        func frame(_ hex: String) -> [UInt8] {
+            let digits = Array(hex)
+            let bytes = stride(from: 0, to: digits.count, by: 2).compactMap { UInt8(String(digits[$0...($0 + 1)]), radix: 16) }
+            return VendorBattery.pad(bytes, 65)
+        }
+        typealias V = VendorBattery
+        func level(_ percent: Int?, _ charging: Bool) -> V.Level? { V.Level(percent: percent, charging: charging) }
+        // 前两条是真机应答
+        check("迈从 A7X Ultra 电量：74%", V.parseMchoseA7(frame("11F9C8C7EEBFE1FAFCFFF6B5FFB4FF")) == level(74, false))
+        check("Compx 键盘电量：100%", V.parseCompxKeyboard(frame("134A0100026401000000000000000000000000C5")) == level(100, false))
+        check("Compx 鼠标电量：35%", V.parseCompxMouse(frame("08040000000223000E9400000000000082")) == level(35, false))
+        let request = V.razerRequest(0x1F, 0x80)
+        check("雷蛇：命令和 OpenRazer 一致", request.count == 91 && Array(request[0..<9]) == [0, 0, 0x1F, 0, 0, 0, 2, 7, 0x80] && request[89] == 0x85)
+        var razer = request
+        razer[1] = 2
+        razer[10] = 204
+        razer[89] ^= 204
+        check("雷蛇：读到 204/255，别的命令的应答不用", V.parseRazer(razer, 0x80, acceptBusy: false) == 204 && V.parseRazer(razer, 0x84, acceptBusy: false) == nil)
+        check("雷蛇：认得 Viper V3 Pro SE", V.razer[0xDE] == 0x1F && V.razer[0xDF] == 0x1F && V.razer[1] == nil)
+        check("赛睿鼠标和耳机", V.parseSteelMouse(frame("00928B"), 0x92) == level(50, true) && V.parseArctis1(frame("06120340")) == level(64, false)
+            && V.parseNova5(frame("00B003005001")) == level(80, true) && V.parseNova7(frame("00B0000203"), 25) == level(50, false))
+        check("海盗船 Void、Glorious", V.parseCorsairVoid(frame("6400CB0001")) == level(75, false) && V.parseGlorious(frame("00A10002020083003C")) == level(60, false))
+        var pad = [UInt8](repeating: 0, count: 64)
+        pad[0] = 1
+        pad[53] = 0x17
+        pad[30] = 0x1B
+        check("PS5 手柄 75% 正在充电，PS4 手柄充满", V.parseDualSense(pad) == level(75, true) && V.parseDualShock4(pad) == level(100, true))
+        print("这台电脑上能读电量的 USB 设备：\(V.readAll().count) 个")
+    }
+
+    // MARK: 硬盘传输
+
+    @MainActor private static func transfer(_ store: Store, _ settings: AppSettings, _ window: NSWindow, _ panel: SidebarPanel, _ folder: URL) {
+        let mb = 1_048_576
+        let ssd = [VolumeInfo(name: "成片", total: 2_000_000_000_000, free: 600_000_000_000)]
+        func disk(_ id: UInt64, _ name: String, _ read: Int, _ written: Int, _ volumes: [VolumeInfo]? = nil) -> DiskSample {
+            DiskSample(id: id, model: "型号", read: read * mb, written: written * mb, volumes: volumes ?? [VolumeInfo(name: name, total: 1_000_000_000_000, free: 500_000_000_000)])
+        }
+        let t = store.transfer
+        for _ in 0..<5 { t.update([disk(1, "系统", 2, 3), disk(2, "素材 1", 120, 0), disk(3, "素材 2", 80, 0), disk(4, "", 1, 200, ssd)], seconds: 1) }
+        check("硬盘传输：两块盘同时写进一块", t.state.copying && t.state.sources.map(\.name) == ["素材 1", "素材 2"] && t.state.destinations.map(\.name) == ["成片"])
+        check("硬盘传输：速度和写满时间", t.state.destinations.first?.rateText == "写 200.0 MB/s" && t.state.destinations.first?.totalText.hasSuffix("约 47 分钟写满") == true)
+        for language in ["en", "ja", "zh"] {
+            settings.language = language
+            t.update([disk(1, "系统", 2, 3), disk(2, "素材 1", 120, 0), disk(3, "素材 2", 80, 0), disk(4, "", 1, 200, ssd)], seconds: 1)
+            settle(0.6)
+            snapshot(window, folder, "transfer-" + language)
+            snapshot(panel, folder, "sidebar-transfer-" + language)
+        }
+        for _ in 0..<12 { t.update([disk(1, "系统", 0, 1), disk(4, "", 0, 0, ssd)], seconds: 1) }
+        check("硬盘传输：拷完几秒后恢复空闲", !t.state.copying && !t.state.active)
+        for _ in 0..<5 { t.update([disk(1, "系统", 1, 0), disk(4, "", 0, 100, ssd)], seconds: 1) }
+        check("硬盘传输：没有盘在读时写明是其他来源", t.state.sources.map(\.name) == ["其他来源"] && !t.state.copying)
+
+        let disks = Scanner.disks(), volumes = Scanner.volumes()
+        print("这台电脑上的硬盘：" + disks.map { "\($0.model)（\((volumes[$0.id] ?? []).map(\.name).joined(separator: "，"))）" }.joined(separator: "；"))
+        check("能看到真实硬盘的读写，分区能对上硬盘", disks.contains { $0.bytes.read > 0 && volumes[$0.id]?.isEmpty == false })
+    }
+
+    // MARK: 图标
+
+    @MainActor private static func icons(_ store: Store, _ settings: AppSettings, _ device: Device, _ window: NSWindow, _ folder: URL) {
+        let missing = CustomIcon.choices.filter { NSImage(systemSymbolName: $0.symbol, accessibilityDescription: nil) == nil }.map(\.symbol)
+        check("每个可选图标系统里都有" + missing.joined(separator: "，"), missing.isEmpty)
+        store.setIcon(device, to: "heart")
+        store.show(store.devices)
+        check("换了图标后重新扫描还在，设备类型不变", device.symbol == "heart.fill" && device.kind == .mouse && settings.icons.count == 1)
+        check("自己的图片能存能读", CustomIcon.encode(folder.appendingPathComponent("main.png")).map { icon in
+            store.setIcon(device, to: icon)
+            return (device.picture?.size.width ?? 999) <= 96
+        } == true)
+        press("Mouse", in: window)
+        settle()
+        snapshot(window, folder, "icon")
+        check("打不开的文件不会用", CustomIcon.encode(folder.appendingPathComponent("none.png")) == nil && CustomIcon.decode("png:坏的") == nil)
+        let picker = NSWindow(contentRect: NSRect(x: 100, y: 100, width: 290, height: 260), styleMask: [.titled], backing: .buffered, defer: false)
+        picker.isReleasedWhenClosed = false
+        picker.appearance = NSAppearance(named: .darkAqua)
+        picker.contentView = NSHostingView(rootView: IconPicker(device: device, choose: { _ in }).background(Theme.panel).foregroundColor(Theme.text))
+        picker.orderFront(nil)
+        settle()
+        snapshot(picker, folder, "icons")
+        picker.close()
+        store.setIcon(device, to: "")
+        check("恢复原图标", device.symbol == DeviceKind.mouse.symbol && device.picture == nil && settings.icons.isEmpty)
     }
 
     // MARK: 模拟鼠标

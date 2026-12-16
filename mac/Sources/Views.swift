@@ -24,10 +24,14 @@ struct IconTile: View {
     var body: some View {
         let glow: Double = settings.showGlow ? device.glow : 0
         ZStack {
-            RoundedRectangle(cornerRadius: size * 0.28).fill(device.kind.color.opacity(0.2))
+            RoundedRectangle(cornerRadius: size * 0.28).fill(device.color.opacity(0.2))
             RoundedRectangle(cornerRadius: size * 0.28).fill(Theme.accent).opacity(glow)
-            Image(systemName: device.kind.symbol).foregroundColor(device.kind.color).opacity(1 - glow)
-            Image(systemName: device.kind.symbol).foregroundColor(Theme.background).opacity(glow)
+            if let picture = device.picture {
+                Image(nsImage: picture).resizable().interpolation(.high).scaledToFit().padding(size * 0.09)
+            } else {
+                Image(systemName: device.symbol).foregroundColor(device.color).opacity(1 - glow)
+                Image(systemName: device.symbol).foregroundColor(Theme.background).opacity(glow)
+            }
         }
         .font(.system(size: size * 0.46))
         .frame(width: size, height: size)
@@ -95,7 +99,11 @@ struct MainView: View {
             header
             if !store.inputAllowed { permissionHint }
             HStack(spacing: 12) {
-                tree.frame(minWidth: 420, maxWidth: .infinity)
+                VStack(spacing: 10) {
+                    TransferPanel(transfer: store.transfer, settings: settings)
+                    tree
+                }
+                .frame(minWidth: 420, maxWidth: .infinity)
                 detail.frame(width: 380)
             }
             .padding(EdgeInsets(top: 0, leading: 12, bottom: 16, trailing: 16))
@@ -128,6 +136,7 @@ struct MainView: View {
             Spacer()
             Button { store.refresh() } label: { Image(systemName: "arrow.clockwise") }
                 .help(T("重新扫描"))
+            TransferButton(settings: settings)
             Menu {
                 Picker("Language", selection: $settings.language) {
                     ForEach(Lang.choices, id: \.code) { choice in
@@ -200,7 +209,8 @@ struct MainView: View {
             RoundedRectangle(cornerRadius: 16).fill(Theme.panel)
             RoundedRectangle(cornerRadius: 16).stroke(Theme.line)
             if let device = store.all.first(where: { $0.key == selection }) {
-                DetailView(device: device, settings: settings, rename: { name in store.rename(device, to: name) }, splitItems: store.splitItems(of: device))
+                DetailView(device: device, settings: settings, rename: { name in store.rename(device, to: name) },
+                           setIcon: { icon in store.setIcon(device, to: icon) }, splitItems: store.splitItems(of: device))
                     .id(device.key)
             } else {
                 VStack(spacing: 8) {
@@ -274,7 +284,9 @@ struct DetailView: View {
     @ObservedObject var device: Device
     @ObservedObject var settings: AppSettings
     let rename: (String) -> Void
+    let setIcon: (String) -> Void
     let splitItems: [Device]
+    @State private var choosingIcon = false
 
     private var batteryText: String {
         let text = device.battery?.text ?? ""
@@ -364,6 +376,13 @@ struct DetailView: View {
                 .background(RoundedRectangle(cornerRadius: 8).fill(Theme.card))
                 .overlay(RoundedRectangle(cornerRadius: 8).stroke(Theme.line))
             Text(T("原名：{0}。清空就恢复原名。", device.defaultTitle)).font(.system(size: 11)).foregroundColor(Theme.muted)
+            Button(T("换图标")) { choosingIcon.toggle() }
+                .popover(isPresented: $choosingIcon, arrowEdge: .bottom) {
+                    IconPicker(device: device) { icon in
+                        setIcon(icon)
+                        choosingIcon = false
+                    }
+                }
         }
         .padding(.top, 18)
     }
@@ -407,7 +426,7 @@ struct SplitRow: View {
                 Spacer()
                 Text(device.shareText).font(.system(size: 11)).foregroundColor(Theme.muted)
             }
-            UsageBar(share: device.share, color: device.kind.color, height: 6)
+            UsageBar(share: device.share, color: device.color, height: 6)
         }
     }
 }
@@ -425,6 +444,7 @@ struct CustomizeView: View {
             toggle(T("侧边栏显示连接速度"), $settings.showSpeed)
             toggle(T("电量和离线状态"), $settings.showBattery)
             toggle(T("硬盘和存储卡的剩余空间"), $settings.showStorage)
+            toggle(T("硬盘之间拷文件时显示传输"), $settings.showTransfer)
             toggle(T("有输入时闪烁"), $settings.showGlow)
             Divider()
             lowBattery
@@ -508,6 +528,7 @@ struct SidebarView: View {
             } else {
                 rows
             }
+            TransferCard(transfer: store.transfer, settings: settings)
         }
         .id(settings.language)
         .padding(6)

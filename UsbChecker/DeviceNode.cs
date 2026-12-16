@@ -1,7 +1,9 @@
 using System.Collections.ObjectModel;
 using System.ComponentModel;
+using System.IO;
 using System.Runtime.CompilerServices;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 
 namespace UsbChecker;
 
@@ -46,15 +48,57 @@ internal static class Icons
     public const string Hub = "\uE968";
 
     static Brush B(byte r, byte g, byte b) { var x = new SolidColorBrush(Color.FromRgb(r, g, b)); x.Freeze(); return x; }
-    internal static readonly Brush Green = B(0x5B, 0xD6, 0x8A), Red = B(0xFF, 0x7A, 0x70);
+    internal static readonly Brush Green = B(0x5B, 0xD6, 0x8A), Red = B(0xFF, 0x7A, 0x70), Accent = B(0x4D, 0xB8, 0xFF);
     static readonly Brush Blue = B(0x5A, 0xB0, 0xFF), Violet = B(0xB1, 0x8C, 0xFF), Orange = B(0xFF, 0xB0, 0x5C),
         Teal = B(0x4F, 0xD1, 0xC5), Pink = B(0xFF, 0x8F, 0xB8), Gray = B(0x9A, 0xA4, 0xB8);
 
     public static Brush ColorOf(string icon, bool hub) => hub ? Gray : icon switch
     {
         Mouse => Blue, Keyboard => Violet, Audio => Pink, Drive => Green, Camera => Orange, Game => Orange,
-        Bluetooth => Blue, Network or Wireless => Teal, _ => Gray,
+        Bluetooth => Blue, Network or Wireless => Teal, "\uE7F5" or "\uE720" => Pink, "\uE7F1" => Green, "\uE8EA" or "\uE70A" or "\uE7F4" => Blue,
+        "\uE70F" => Violet, "\uEA80" or "\uE735" => Orange, "\uEB52" => Red, "\uE8D6" => Teal, _ => Gray,
     };
+
+    /// <summary>用户可以换的图标。编号和 Mac 版一致，存在设置里，不能改。</summary>
+    internal static readonly (string Id, string Glyph, string Name)[] Choices =
+    {
+        ("mouse", Mouse, "鼠标"), ("keyboard", Keyboard, "键盘"), ("gamepad", Game, "手柄"), ("headphones", Audio, "耳机"), ("speaker", "\uE7F5", "音箱"),
+        ("microphone", "\uE720", "麦克风"), ("drive", Drive, "硬盘"), ("sdcard", "\uE7F1", "存储卡"), ("camera", Camera, "摄像头"), ("phone", "\uE8EA", "手机"),
+        ("tablet", "\uE70A", "平板"), ("pen", "\uE70F", "数位板"), ("display", "\uE7F4", "显示器"), ("printer", Printer, "打印机"), ("music", "\uE8D6", "音乐设备"),
+        ("light", "\uEA80", "灯"), ("receiver", Wireless, "接收器"), ("network", Network, "网卡"), ("bluetooth", Bluetooth, "蓝牙"), ("hub", Hub, "集线器"),
+        ("chip", Chip, "芯片"), ("usb", Usb, "USB"), ("star", "\uE735", "星星"), ("heart", "\uEB52", "爱心"),
+    };
+
+    internal const string PicturePrefix = "png:";
+    const int PictureSize = 96;
+
+    /// <summary>把用户选的图片缩小，变成可以存进设置的文字。打不开时返回 null。</summary>
+    internal static string? EncodePicture(string file)
+    {
+        try
+        {
+            var source = BitmapFrame.Create(new Uri(file), BitmapCreateOptions.IgnoreColorProfile, BitmapCacheOption.OnLoad);
+            double scale = Math.Min(1, PictureSize / (double)Math.Max(source.PixelWidth, source.PixelHeight));
+            var encoder = new PngBitmapEncoder();
+            encoder.Frames.Add(BitmapFrame.Create(new TransformedBitmap(source, new ScaleTransform(scale, scale))));
+            using var s = new MemoryStream();
+            encoder.Save(s);
+            return PicturePrefix + Convert.ToBase64String(s.ToArray());
+        }
+        catch (Exception ex) when (ex is IOException or NotSupportedException or FileFormatException or UnauthorizedAccessException or ArgumentException or OverflowException or System.Runtime.InteropServices.COMException) { return null; }
+    }
+
+    internal static ImageSource? DecodePicture(string icon)
+    {
+        if (!icon.StartsWith(PicturePrefix, StringComparison.Ordinal)) return null;
+        try
+        {
+            var image = BitmapFrame.Create(new MemoryStream(Convert.FromBase64String(icon[PicturePrefix.Length..])), BitmapCreateOptions.None, BitmapCacheOption.OnLoad);
+            image.Freeze();
+            return image;
+        }
+        catch (Exception ex) when (ex is FormatException or NotSupportedException or FileFormatException or IOException) { return null; } // 设置文件被改坏了，用原图标
+    }
 }
 
 public sealed class DeviceNode : INotifyPropertyChanged
@@ -108,7 +152,25 @@ public sealed class DeviceNode : INotifyPropertyChanged
     internal double PollHz;
     public string PollOrDash => PollHz > 0 ? $"{PollHz:0} Hz" : "—";
     public bool HasDetail => Detail.Length > 0;
-    public Brush TileBrush => Icons.ColorOf(Icon, IsHub);
+    public Brush TileBrush => Icons.ColorOf(IconGlyph, IsHub && !HasCustomIcon);
+
+    string _customIcon = "";
+    /// <summary>用户选的图标，空 = 用原来的。Icon 仍然是设备真正的类型。</summary>
+    internal string CustomIcon
+    {
+        get => _customIcon;
+        set
+        {
+            if (_customIcon == value) return;
+            _customIcon = value;
+            IconPicture = Icons.DecodePicture(value);
+            foreach (var name in new[] { nameof(IconGlyph), nameof(IconPicture), nameof(HasCustomIcon), nameof(TileBrush) }) On(name);
+        }
+    }
+    public ImageSource? IconPicture { get; private set; }
+    string? ChosenGlyph => Array.Find(Icons.Choices, c => c.Id == _customIcon).Glyph;
+    public bool HasCustomIcon => IconPicture != null || ChosenGlyph != null;
+    public string IconGlyph => IconPicture != null ? "" : ChosenGlyph ?? Icon;
 
     public bool IsDevice { get; internal set; }
     /// <summary>系统给的原始名字，不随界面语言变，用来记住用户的设置。</summary>

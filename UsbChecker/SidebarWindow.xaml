@@ -45,6 +45,14 @@
             </Border>
             <TextBlock x:Name="EmptyText" DockPanel.Dock="Top" Text="{local:T '没有要显示的设备，点上面的齿轮选择'}" TextWrapping="Wrap"
                        Foreground="{StaticResource Muted}" Margin="8,4,8,10" Visibility="Collapsed"/>
+            <Border x:Name="TransferPanel" DockPanel.Dock="Bottom" Background="{StaticResource Card}" CornerRadius="11" Padding="10,7" Margin="2,6,2,2" Visibility="Collapsed">
+                <StackPanel>
+                    <TextBlock Text="{local:T '从'}" FontSize="11" Foreground="{StaticResource Muted}"/>
+                    <ItemsControl ItemsSource="{Binding Sources}" ItemTemplate="{StaticResource TransferRow}" Focusable="False"/>
+                    <TextBlock Text="{local:T '写到'}" FontSize="11" Foreground="{StaticResource Muted}" Margin="0,5,0,0"/>
+                    <ItemsControl ItemsSource="{Binding Destinations}" ItemTemplate="{StaticResource TransferRow}" Focusable="False"/>
+                </StackPanel>
+            </Border>
             <ScrollViewer VerticalScrollBarVisibility="Auto">
                 <ItemsControl x:Name="Items" Focusable="False" MouseRightButtonUp="OnItemMenu">
                     <ItemsControl.ItemTemplate>

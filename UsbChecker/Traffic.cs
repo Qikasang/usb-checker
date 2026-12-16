@@ -10,7 +10,7 @@ namespace UsbChecker;
 internal sealed class Traffic
 {
     /// <summary>只记路径，用时才打开。一直开着句柄会让「安全弹出」失败。</summary>
-    sealed class Disk { public required string Key; public required string Path; public long Read = -1, Written; }
+    sealed class Disk { public required string Key; public required string Path; public required string Model; public required bool Usb; public long Read = -1, Written; }
     sealed record Endpoint(string Key, IAudioSessionManager2 Sessions, int BytesPerSecond);
 
     static readonly Guid DiskInterface = new("53f56307-b6bf-11d0-94f2-00a0c91efb8b");
@@ -28,6 +28,8 @@ internal sealed class Traffic
     public IReadOnlyDictionary<string, (long Read, long Written)> DiskActivity { get; private set; } = new Dictionary<string, (long, long)>();
     /// <summary>每个磁盘上的分区。读卡器没插卡时是空列表。</summary>
     public IReadOnlyDictionary<string, List<VolumeLine>> Volumes { get; private set; } = new Dictionary<string, List<VolumeLine>>();
+    /// <summary>电脑上所有硬盘的读写，包括不是 USB 的，给「硬盘传输」用。</summary>
+    public IReadOnlyList<DiskSample> AllDisks { get; private set; } = Array.Empty<DiskSample>();
     DateTime _volumesRead;
 
     /// <summary>设备树变了之后调用，下次采样时重新查找磁盘和声卡。</summary>
@@ -57,6 +59,8 @@ internal sealed class Traffic
         }
         DiskActivity = activity;
         if (wanted != null || DateTime.UtcNow - _volumesRead > TimeSpan.FromSeconds(5)) ReadVolumes();
+        AllDisks = _disks.Where(d => activity.ContainsKey(d.Key))
+            .Select(d => new DiskSample(d.Key, d.Model, Math.Max(0, activity[d.Key].Item1), Math.Max(0, activity[d.Key].Item2), Volumes.GetValueOrDefault(d.Key) ?? new())).ToList();
         foreach (var e in _audio)
             if (IsStreaming(e.Sessions)) Add(e.Key, (long)(e.BytesPerSecond * seconds));
         return result;
@@ -72,15 +76,15 @@ internal sealed class Traffic
             _disks.Clear();
             foreach (var path in Cm.GetInterfaces(DiskInterface, null))
             {
-                if (Cm.GetInterfaceInstanceId(path) is not { } id || !_known.Contains(id)) continue;
-                _disks.Add(new Disk { Key = id, Path = path });
+                if (Cm.GetInterfaceInstanceId(path) is not { } id || Cm.CM_Locate_DevNodeW(out uint dn, id, 0) != Cm.CR_SUCCESS) continue;
+                _disks.Add(new Disk { Key = id, Path = path, Model = Cm.GetString(dn, Keys.FriendlyName) ?? Cm.GetString(dn, Keys.DeviceDesc) ?? id, Usb = _known.Contains(id) });
             }
         }
         foreach (var e in _audio) Marshal.ReleaseComObject(e.Sessions);
         _audio.Clear();
         try { FindAudio(); }
         catch (Exception ex) when (ex is COMException or InvalidCastException) { } // 音频服务没运行
-        Sources = _disks.Select(d => d.Key).Concat(_audio.Select(a => a.Key)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        Sources = _disks.Where(d => d.Usb).Select(d => d.Key).Concat(_audio.Select(a => a.Key)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
     }
 
     // ---- 容量 ----
