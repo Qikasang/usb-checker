@@ -16,6 +16,13 @@ internal sealed record Release(Version Version, string PageUrl, string ZipUrl, l
 /// </summary>
 internal static class Updater
 {
+#if STORE
+    /// <summary>微软商店版由商店负责更新，程序自己不联网。</summary>
+    public static bool Enabled => false;
+#else
+    public static bool Enabled => true;
+#endif
+
     const string Repository = "Qikasang/usb-checker";
     const string Api = "https://api.github.com/repos/" + Repository + "/releases/latest";
     const string Downloads = "https://github.com/" + Repository + "/releases/download/";

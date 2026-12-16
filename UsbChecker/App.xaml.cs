@@ -11,7 +11,7 @@ public partial class App : Application
         if (e.Args.Contains("--dump")) AppSettings.ReadOnly = true;
         else
         {
-            Updater.FinishInstall(e.Args);
+            if (Updater.Enabled) Updater.FinishInstall(e.Args);
             // 缩成侧边栏后任务栏里没有图标，再次双击 exe 时应当唤出已经在跑的那个
             _wake = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\UsbChecker.ShowMain", out bool first);
             if (!first) { _wake.Set(); Environment.Exit(0); }
@@ -29,7 +29,7 @@ public partial class App : Application
         if (!AppSettings.ReadOnly) AutoStart.Follow();
         var main = new MainWindow();
         MainWindow = main;
-        if (e.Args.Contains(AutoStart.Argument)) main.StartInBackground();
+        if (AutoStart.IsBackground(e.Args)) main.StartInBackground();
         else main.Show();
     }
 }

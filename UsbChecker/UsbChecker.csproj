@@ -14,18 +14,38 @@
     <Version>0.11.0</Version>
     <ApplicationIcon>app.ico</ApplicationIcon>
 
-    <!-- 发布成一个双击即用的 exe：自带运行时，不需要另装 .NET -->
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
-    <PublishSingleFile>true</PublishSingleFile>
     <SelfContained>true</SelfContained>
+  </PropertyGroup>
+
+  <!-- 微软商店版：-p:Store=true。更新交给商店，开机启动用系统给商店应用的接口，所以要引用 Windows SDK -->
+  <PropertyGroup Condition="'$(Store)' == 'true'">
+    <TargetFramework>net8.0-windows10.0.19041.0</TargetFramework>
+    <SupportedOSPlatformVersion>10.0.17763.0</SupportedOSPlatformVersion>
+    <DefineConstants>$(DefineConstants);STORE</DefineConstants>
+  </PropertyGroup>
+
+  <!-- 平时发布成一个双击即用的 exe：自带运行时，不需要另装 .NET -->
+  <PropertyGroup Condition="'$(Store)' != 'true'">
+    <PublishSingleFile>true</PublishSingleFile>
     <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
     <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+  </PropertyGroup>
+
+  <PropertyGroup>
     <DebugType>embedded</DebugType>
   </PropertyGroup>
 
   <ItemGroup>
     <Resource Include="app.ico" />
     <EmbeddedResource Include="..\lang\strings.json" LogicalName="strings.json" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(Store)' == 'true'">
+    <Compile Remove="AutoStart.cs" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(Store)' != 'true'">
+    <Compile Remove="AutoStart.Store.cs" />
   </ItemGroup>
 
   <!-- WinForms 只用来做托盘图标，去掉全局 using 以免和 WPF 类型重名 -->

@@ -32,6 +32,30 @@ jobs:
           path: UsbChecker-Windows.zip
           if-no-files-found: error
 
+  # 微软商店的安装包，在 Partner Center 手动上传
+  store:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 8.0.x
+      - run: ./store/build.ps1
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Store-package
+          path: out-store/UsbChecker.msix
+          if-no-files-found: error
+      - name: Install and launch check
+        run: ./store/test.ps1
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: store-launch-check
+          path: |
+            out-store/store-screen.png
+            out-store/selftest
+
   mac:
     runs-on: macos-latest
     steps:

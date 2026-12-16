@@ -34,6 +34,8 @@ internal static class AutoStart
         }
     }
 
+    public static bool IsBackground(string[] args) => args.Contains(Argument);
+
     /// <summary>换了新版本或挪了位置后，让开机启动跟着指向现在这个 exe。</summary>
     public static void Follow()
     {

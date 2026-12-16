@@ -216,6 +216,7 @@ public partial class MainWindow : Window
     void OnPick(object sender, RoutedEventArgs e)
     {
         ChkAutoStart.IsChecked = AutoStart.Enabled; // 用户可能在任务管理器里改过
+        ChkAutoUpdate.Visibility = BtnCheckUpdate.Visibility = Updater.Enabled ? Visibility.Visible : Visibility.Collapsed;
         ChkAutoUpdate.IsChecked = _settings.CheckUpdates;
         CheckUpdateText.Text = Lang.T("现在的版本：{0}", Updater.Current);
         PickPopup.IsOpen = true;
@@ -237,7 +238,7 @@ public partial class MainWindow : Window
 
     async Task AutoCheckUpdateAsync()
     {
-        if (!_settings.CheckUpdates || AppSettings.ReadOnly || _updating || DateTime.UtcNow - _lastUpdateCheck < TimeSpan.FromHours(24)) return;
+        if (!Updater.Enabled || !_settings.CheckUpdates || AppSettings.ReadOnly || _updating || DateTime.UtcNow - _lastUpdateCheck < TimeSpan.FromHours(24)) return;
         _lastUpdateCheck = DateTime.UtcNow;
         try { ShowUpdate(await Updater.CheckAsync()); }
         catch (Exception ex) when (IsUpdateError(ex)) { } // 自动检查失败不打扰用户，明天再试

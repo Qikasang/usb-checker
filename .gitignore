@@ -4,3 +4,4 @@ dist/
 .vs/
 .DS_Store
 /screenshot-*.png
+out-store/

@@ -131,7 +131,9 @@ public partial class MainWindow
         }
         _settings.View.ShowPoll = true;
 
+#if !STORE
         AutoStart.Name = "UsbChecker.SelfTest";
+#endif
         AutoStart.Enabled = true;
         bool on = AutoStart.Enabled;
         AutoStart.Enabled = false;
