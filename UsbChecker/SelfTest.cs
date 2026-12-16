@@ -254,6 +254,11 @@ public partial class MainWindow
         PickPopup.IsOpen = false;
         WindowState = WindowState.Minimized;
         await Task.Delay(500);
+        Check("蓝牙图标：按设备自报的类型（真机：JBL 音箱、Xbox 手柄）", UsbEnumerator.BluetoothIcon(2360340, null, "x") == Icons.Audio && UsbEnumerator.BluetoothIcon(9480, null, "x") == Icons.Game);
+        Check("蓝牙图标：键盘 0x540、鼠标 0x580、键盘带触摸板 0x5C0", UsbEnumerator.BluetoothIcon(0x540, null, "x") == Icons.Keyboard && UsbEnumerator.BluetoothIcon(0x580, null, "x") == Icons.Mouse && UsbEnumerator.BluetoothIcon(0x5C0, null, "x") == Icons.Keyboard);
+        Check("蓝牙图标：没有类型时看功能，再看名字", UsbEnumerator.BluetoothIcon(null, Icons.Mouse, "x") == Icons.Mouse && UsbEnumerator.BluetoothIcon(null, null, "EK887 BT keyboard") == Icons.Keyboard && UsbEnumerator.BluetoothIcon(null, null, "x") == Icons.Bluetooth);
+        foreach (var d in _devices.Where(d => d.BluetoothDevNode != 0)) t.AppendLine($"蓝牙：{d.Name}：{d.Detail}，图标 U+{(int)d.Icon[0]:X4}，下面有 {d.Children.Count} 项");
+        Check("蓝牙服务都在各自的设备下面", _byId.Values.Where(n => UsbEnumerator.BluetoothService.Match(n.Key).Success).All(n => n.Parent is { } p && (p.BluetoothDevNode != 0 || !_devices.Any(d => UsbEnumerator.BluetoothAddress.Match(d.Key).Groups[1].Value.Equals(UsbEnumerator.BluetoothService.Match(n.Key).Groups[1].Value, StringComparison.OrdinalIgnoreCase)))));
         Check("蓝牙服务能对上设备", UsbEnumerator.BluetoothService.Match(@"BTHENUM\{0000111E-0000-1000-8000-00805F9B34FB}_LOCALMFG&0002\7&2EF08B1F&0&AABBCCDDEEFF_C00000000").Groups[1].Value == "AABBCCDDEEFF"
             && UsbEnumerator.BluetoothAddress.Match(@"BTHENUM\DEV_AABBCCDDEEFF\7&2EF08B1F&0&BLUETOOTHDEVICE_AABBCCDDEEFF").Groups[1].Value == "AABBCCDDEEFF");
 

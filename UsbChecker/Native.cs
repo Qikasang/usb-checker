@@ -26,6 +26,8 @@ internal static class Keys
     public static DEVPROPKEY BusReportedDeviceDesc = new("540b947e-8b40-45bc-a8a2-6a0b894cbda2", 4);
     public static DEVPROPKEY BluetoothBattery = new("104ea319-6ee2-4701-bd47-8ddbf425bbe5", 2);
     public static DEVPROPKEY BluetoothConnected = new("83da6326-97a6-4088-9453-a1923f573b29", 15);
+    /// <summary>经典蓝牙设备自报的类型（Class of Device）。</summary>
+    public static DEVPROPKEY BluetoothClass = new("2bd67d8b-8beb-48d5-87e0-6cda3428040a", 10);
     public static DEVPROPKEY InstanceId = new("78c34fc8-104a-4aca-9ea4-524d52996e57", 256);
 }
 

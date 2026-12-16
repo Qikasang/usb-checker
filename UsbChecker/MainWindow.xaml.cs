@@ -706,7 +706,7 @@ public partial class MainWindow : Window
         RawInput.ForgetDevices();
         foreach (var n in _byHandle.Values) MarkMeasurable(n);
         foreach (var key in _traffic.Sources) MarkMeasurable(_byId.GetValueOrDefault(key));
-        _traffic.Reset(_byId.Keys);
+        _traffic.Reset(_byId.Keys.Where(k => !k.StartsWith("BTH", StringComparison.OrdinalIgnoreCase))); // 蓝牙音频会压缩，按声卡格式算会偏大很多
         foreach (var n in _byId.Values) n.SetTraffic(0);
         foreach (var n in _byId.Values) if (n.IsHub) n.UpdateSplit();
 

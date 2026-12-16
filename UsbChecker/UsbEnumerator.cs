@@ -43,8 +43,7 @@ internal static class UsbEnumerator
         if (Cm.CM_Locate_DevNodeW(out uint root, null, 0) != Cm.CR_SUCCESS) return res;
         Walk(root, null, false, res, showEmptyPorts);
         AddOtherInputs(res);
-        foreach (var d in res.Devices)
-            if (BluetoothAddress.Match(d.Key) is { Success: true } a && res.BluetoothServices.TryGetValue(a.Groups[1].Value, out var services)) d.BluetoothServices = services;
+        foreach (var d in res.Devices.Where(d => d.BluetoothDevNode != 0)) ApplyBluetooth(d, res);
         foreach (var n in res.ById.Values) Finish(n);
         foreach (var r in res.Roots) FinishPlaceholders(r);
         MapRawInput(res);
@@ -103,6 +102,42 @@ internal static class UsbEnumerator
             me.BluetoothDevNode = dn;
             MarkDevice(res, me, $"BT|{me.RawName}");
         }
+    }
+
+    static void ApplyBluetooth(DeviceNode device, EnumResult res)
+    {
+        // 经典蓝牙设备的各项服务在系统里和设备并列，挪到设备下面，打字时才会点亮键盘而不是电脑的蓝牙适配器
+        if (BluetoothAddress.Match(device.Key) is { Success: true } a && res.BluetoothServices.TryGetValue(a.Groups[1].Value, out var services))
+        {
+            device.BluetoothServices = services;
+            foreach (uint dn in services)
+            {
+                if (!res.ById.TryGetValue(Cm.GetDeviceId(dn), out var service) || service.Parent == null || service.Parent != device.Parent) continue;
+                service.Parent.Children.Remove(service);
+                service.Parent = device;
+                device.Children.Add(service);
+            }
+        }
+        device.Icon = BluetoothIcon(Cm.GetUInt(device.BluetoothDevNode, Keys.BluetoothClass), MainFunctionIcon(device), device.RawName);
+        device.DetailParts.Remove("Microsoft"); // 这是驱动的厂商
+        if (!device.DetailParts.Contains(Lang.T("蓝牙"))) device.DetailParts.Insert(0, Lang.T("蓝牙"));
+    }
+
+    /// <summary>先看设备自报的类型，再看它提供的功能，最后看名字。</summary>
+    internal static string BluetoothIcon(uint? deviceClass, string? function, string name)
+    {
+        uint major = (deviceClass ?? 0) >> 8 & 0x1F, minor = (deviceClass ?? 0) >> 2 & 0x3F;
+        if (major == 4) return Icons.Audio;
+        if (major == 5)
+        {
+            if ((minor & 0xF) is 1 or 2) return Icons.Game;
+            if ((minor >> 4) is 1 or 3) return Icons.Keyboard; // 3 = 键盘带触摸板
+            if (minor >> 4 == 2) return Icons.Mouse;
+        }
+        if (function != null) return function;
+        bool Has(params string[] words) => words.Any(w => name.Contains(w, StringComparison.OrdinalIgnoreCase));
+        return Has("keyboard", "键盘") ? Icons.Keyboard : Has("mouse", "鼠标") ? Icons.Mouse : Has("headphone", "headset", "earbuds", "buds", "耳机", "音箱") ? Icons.Audio
+            : Has("controller", "gamepad", "手柄") ? Icons.Game : Icons.Bluetooth;
     }
 
     /// <summary>设备的第一个接口通常就是它的主要功能：鼠标的 0 号接口是鼠标，键盘的是键盘。</summary>

@@ -35,6 +35,7 @@ The app has no code-signing certificate, so your system will warn you the first 
 | Choose which devices and details to show | ✓ | ✓ |
 | Drag devices to change their order | ✓ | Not yet |
 | English, Chinese and Japanese interface | ✓ | ✓ |
+| Bluetooth keyboards, mice, headsets and controllers have their own icons | ✓ | Not yet |
 | Give devices your own names | ✓ | ✓ |
 | Battery level of Logitech wireless devices | ✓ | ✓ |
 | Battery level of some 2.4 GHz mice and keyboards from MCHOSE, ATK, VXE, VGN and others | ✓ | Not yet |
