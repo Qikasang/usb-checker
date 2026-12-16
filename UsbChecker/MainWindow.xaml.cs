@@ -46,6 +46,9 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        ApplyUiSize();
+        Width = Math.Min(Width * _settings.Scale, SystemParameters.WorkArea.Width);
+        Height = Math.Min(Height * _settings.Scale, SystemParameters.WorkArea.Height);
         Tree.ItemsSource = _roots;
 
         _glowTimer = new DispatcherTimer(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(30) };
@@ -220,13 +223,47 @@ public partial class MainWindow : Window
 
     void OnPick(object sender, RoutedEventArgs e)
     {
-        PickPanel.MaxHeight = SystemParameters.WorkArea.Height - 24; // 小屏幕上放不下时可以滚动
+        ApplyUiSize();
         ShowLowBattery();
         ChkAutoStart.IsChecked = AutoStart.Enabled; // 用户可能在任务管理器里改过
         ChkAutoUpdate.Visibility = BtnCheckUpdate.Visibility = Updater.Enabled ? Visibility.Visible : Visibility.Collapsed;
         ChkAutoUpdate.IsChecked = _settings.CheckUpdates;
         CheckUpdateText.Text = Lang.T("现在的版本：{0}", Updater.Current);
         PickPopup.IsOpen = true;
+    }
+
+    // ---- 界面大小 ----
+
+    void OnSizeLess(object sender, RoutedEventArgs e) => SetUiSize(_settings.UiSize - 10);
+    void OnSizeMore(object sender, RoutedEventArgs e) => SetUiSize(_settings.UiSize + 10);
+
+    protected override void OnPreviewMouseWheel(System.Windows.Input.MouseWheelEventArgs e)
+    {
+        base.OnPreviewMouseWheel(e);
+        if (System.Windows.Input.Keyboard.Modifiers != System.Windows.Input.ModifierKeys.Control || e.Delta == 0) return;
+        e.Handled = true;
+        SetUiSize(_settings.UiSize + (e.Delta > 0 ? 10 : -10));
+    }
+
+    void SetUiSize(int percent)
+    {
+        _settings.UiSize = Math.Clamp(percent, AppSettings.MinUiSize, AppSettings.MaxUiSize);
+        _settings.Save();
+        ApplyUiSize();
+        _sidebar.ApplySize();
+    }
+
+    void ApplyUiSize()
+    {
+        double scale = _settings.Scale;
+        var screen = SystemParameters.WorkArea;
+        ((FrameworkElement)Content).LayoutTransform = new System.Windows.Media.ScaleTransform(scale, scale);
+        MinWidth = Math.Min(820 * scale, screen.Width);
+        MinHeight = Math.Min(460 * scale, screen.Height);
+        PickPanel.MaxHeight = (screen.Height - 24) / scale; // 小屏幕上放不下时可以滚动
+        UiSizeText.Text = Lang.T("界面大小 {0}%", _settings.UiSize);
+        BtnSizeLess.IsEnabled = _settings.UiSize > AppSettings.MinUiSize;
+        BtnSizeMore.IsEnabled = _settings.UiSize < AppSettings.MaxUiSize;
     }
 
     void OnAutoStart(object sender, RoutedEventArgs e)
@@ -304,7 +341,7 @@ public partial class MainWindow : Window
         {
             var progress = new Progress<double>(p => UpdateProgress.Value = p);
             string fresh = await Task.Run(() => Updater.DownloadAsync(release, exe, progress, CancellationToken.None));
-            Updater.Install(fresh, exe);
+            Updater.Install(fresh, exe, release.Version);
             Quit();
         }
         catch (Exception ex) when (IsUpdateError(ex))

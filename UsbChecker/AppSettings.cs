@@ -32,6 +32,11 @@ public sealed class AppSettings
     public double SidebarWidth { get; set; }
     public double SidebarHeight { get; set; }
 
+    /// <summary>界面大小，百分比，主窗口和小窗共用。</summary>
+    public int UiSize { get; set; } = 100;
+    internal const int MinUiSize = 80, MaxUiSize = 200;
+    internal double Scale => UiSize / 100.0;
+
     internal const int MinLowBattery = 5, MaxLowBattery = 50;
     internal static bool ReadOnly;
 
@@ -47,6 +52,7 @@ public sealed class AppSettings
         s.Order ??= new();
         s.LowBatteryAlerted ??= new();
         s.LowBattery = Math.Clamp(s.LowBattery, MinLowBattery, MaxLowBattery);
+        s.UiSize = Math.Clamp(s.UiSize, MinUiSize, MaxUiSize);
         s.Language ??= "";
         Lang.Current.Set(ReadOnly ? "zh" : s.Language); // 自检按中文界面的文字检查
         ViewOptions.Current = s.View;

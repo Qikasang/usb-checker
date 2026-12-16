@@ -83,6 +83,11 @@
                         <ScrollViewer VerticalScrollBarVisibility="Auto">
                         <StackPanel Margin="0,0,11,0" TextElement.Foreground="{StaticResource Text}">
                             <TextBlock Text="{local:T '显示内容'}" FontSize="12" Foreground="{StaticResource Muted}" Margin="0,0,0,6"/>
+                            <DockPanel Margin="0,4">
+                                <Button x:Name="BtnSizeMore" DockPanel.Dock="Right" Content="+" Width="30" Padding="0,4" Margin="6,0,0,0" Click="OnSizeMore"/>
+                                <Button x:Name="BtnSizeLess" DockPanel.Dock="Right" Content="−" Width="30" Padding="0,4" Click="OnSizeLess"/>
+                                <TextBlock x:Name="UiSizeText" ToolTip="{local:T '在主窗口里按住 Ctrl 滚动滚轮也可以调'}" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                            </DockPanel>
                             <CheckBox Content="{local:T '实时速率（流量和每秒输入次数）'}" IsChecked="{Binding ShowRate, Source={x:Static local:ViewOptions.Current}}" Margin="0,6"/>
                             <CheckBox Content="{local:T '鼠标和手柄显示回报率（Hz）'}" ToolTip="{local:T '关掉后改为显示每秒输入次数'}" IsChecked="{Binding ShowPoll, Source={x:Static local:ViewOptions.Current}}" Margin="0,6"/>
                             <CheckBox Content="{local:T '侧边栏显示连接速度'}" IsChecked="{Binding ShowSpeed, Source={x:Static local:ViewOptions.Current}}" Margin="0,6"/>

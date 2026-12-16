@@ -44,6 +44,7 @@ internal static class UsbEnumerator
         Walk(root, null, false, res, showEmptyPorts);
         AddOtherInputs(res);
         foreach (var d in res.Devices.Where(d => d.BluetoothDevNode != 0)) ApplyBluetooth(d, res);
+        foreach (var group in res.Devices.Where(d => d.BluetoothDevNode != 0).GroupBy(AdapterOf).ToList()) if (group.Key != null) ShowUnderAdapter(group.Key, group, res);
         foreach (var n in res.ById.Values) Finish(n);
         foreach (var r in res.Roots) FinishPlaceholders(r);
         MapRawInput(res);
@@ -102,6 +103,25 @@ internal static class UsbEnumerator
             me.BluetoothDevNode = dn;
             MarkDevice(res, me, $"BT|{me.RawName}");
         }
+    }
+
+    static DeviceNode? AdapterOf(DeviceNode device)
+    {
+        var n = device.Parent;
+        while (n != null && !Cm.IsUsbDevice(n.Key)) n = n.Parent;
+        return n;
+    }
+
+    /// <summary>蓝牙设备直接列在适配器下面并展开；系统自己的枚举器和服务收到一项里。</summary>
+    static void ShowUnderAdapter(DeviceNode adapter, IEnumerable<DeviceNode> devices, EnumResult res)
+    {
+        foreach (var d in devices) d.Parent!.Children.Remove(d);
+        var system = new DeviceNode { Key = adapter.Key + "|system", Name = Lang.T("系统的蓝牙组件"), Icon = Icons.Chip, Parent = adapter };
+        foreach (var c in adapter.Children) { c.Parent = system; system.Children.Add(c); }
+        adapter.Children.Clear();
+        foreach (var d in devices) { d.Parent = adapter; adapter.Children.Add(d); }
+        if (system.Children.Count > 0) { adapter.Children.Add(system); res.ById[system.Key] = system; }
+        adapter.IsExpanded = true;
     }
 
     static void ApplyBluetooth(DeviceNode device, EnumResult res)

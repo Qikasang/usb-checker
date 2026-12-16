@@ -18,7 +18,7 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 for ARCH in arm64 x86_64; do
   echo "编译 $ARCH …"
   swiftc -O -swift-version 5 -parse-as-library -target "$ARCH-apple-macos13.0" \
-    -framework AppKit -framework SwiftUI -framework IOKit \
+    -framework AppKit -framework SwiftUI -framework IOKit -framework CoreAudio -framework UserNotifications \
     Sources/*.swift -o "$TMP/$ARCH"
 done
 lipo -create "$TMP/arm64" "$TMP/x86_64" -output "$APP/Contents/MacOS/UsbChecker"

@@ -1,3 +1,4 @@
+import CoreAudio
 import Foundation
 import IOKit
 import IOKit.hid
@@ -19,6 +20,8 @@ final class Store: ObservableObject {
         let location: UInt32?
         let usage: Int
         let product: String
+        /// 蓝牙设备的地址，其他设备为空
+        let address: String?
     }
     private var hidInfo: [UnsafeMutableRawPointer: HIDInfo] = [:]
     private var byHID: [UnsafeMutableRawPointer: Device] = [:]
@@ -28,6 +31,12 @@ final class Store: ObservableObject {
     private var volumes: [UInt32: [VolumeInfo]] = [:]
     private var lastRates = ProcessInfo.processInfo.systemUptime
     private var logi: [String: LogiReading] = [:]
+    private var bluetooth: [BluetoothDevice] = []
+    private var bluetoothOf: [String: BluetoothDevice] = [:]
+    private var readingBluetooth = false
+    private var lastBluetoothRead = Date.distantPast
+    /// 有设备刚降到低电量，参数是通知的内容
+    var onLowBattery: (String) -> Void = { _ in }
 
     private var manager: IOHIDManager?
     private var notifyPort: IONotificationPortRef?
@@ -41,18 +50,21 @@ final class Store: ObservableObject {
 
     var all: [Device] { devices + others }
 
+    private var sorted: [Device] { DeviceOrder.sort(settings.order, all.filter { !$0.isHub }) }
+
     /// 可以选择要不要显示的实体设备（不含 Hub）
     var selectable: [Device] {
         var seen = Set<String>()
-        return all.filter { !$0.isHub && seen.insert($0.prefKey).inserted }
+        return sorted.filter { seen.insert($0.prefKey).inserted }
     }
-    var sidebarDevices: [Device] { all.filter { !$0.isHub && settings.isShown($0) } }
-    var treeDevices: [Device] { devices.filter { $0.isHub || !settings.hideInTree || settings.isShown($0) } }
-    var treeOthers: [Device] { others.filter { !settings.hideInTree || settings.isShown($0) } }
+    var sidebarDevices: [Device] { sorted.filter { settings.isShown($0) } }
+    var treeDevices: [Device] { DeviceOrder.sortTree(settings.order, devices).filter { $0.isHub || !settings.hideInTree || settings.isShown($0) } }
+    var treeOthers: [Device] { DeviceOrder.sort(settings.order, others).filter { !settings.hideInTree || settings.isShown($0) } }
 
     func start() {
         watchUSB()
         watchHID()
+        watchAudio()
         refresh()
         addTimer(1.0 / 30) { [weak self] in self?.updateGlow() }
         addTimer(1) { [weak self] in self?.updateRates() }
@@ -60,6 +72,7 @@ final class Store: ObservableObject {
             guard let self = self else { return }
             self.applySystemBatteries()
             if Date().timeIntervalSince(self.lastLogiRead) > 120 { self.readLogi() }
+            if Date().timeIntervalSince(self.lastBluetoothRead) > 120 { self.readBluetooth() }
         }
     }
 
@@ -79,26 +92,34 @@ final class Store: ObservableObject {
     }
 
     func refresh() {
-        let found = Scanner.scan()
+        show(Scanner.scan())
+        readLogi()
+        readBluetooth()
+    }
+
+    func show(_ found: [Device]) {
         var byKey: [String: Device] = [:]
         for device in found { byKey[device.key] = device }
 
         // 把每个 HID 输入设备对应到 USB 设备；对不上的（内置键盘、蓝牙）单独列一组
         var mapped: [UnsafeMutableRawPointer: Device] = [:]
         var extra: [String: Device] = [:]
+        bluetoothOf.removeAll()
+        func addExtra(_ key: String, _ name: String, _ kind: DeviceKind, _ prefKey: String) -> Device {
+            let device = Device(key: key, name: T(name), vendor: "", prefKey: prefKey, port: 0, speedText: "", isHub: false, depth: 0, kind: kind,
+                                props: [Prop(key: T("名称"), value: T(name)), Prop(key: T("说明"), value: T("蓝牙或内置设备，不占 USB 口"))])
+            extra[key] = device
+            return device
+        }
         for (pointer, info) in hidInfo.sorted(by: { $0.value.entryID < $1.value.entryID }) {
             let device: Device
             if let location = info.location, let usb = byKey["usb:\(location)"] {
                 device = usb
             } else {
                 let key = "hid:\(info.product)"
-                if let known = extra[key] {
-                    device = known
-                } else {
-                    device = Device(key: key, name: T(info.product), vendor: "", prefKey: "HID|\(info.product)", port: 0, speedText: "",
-                                    isHub: false, depth: 0, kind: .other,
-                                    props: [Prop(key: T("名称"), value: T(info.product)), Prop(key: T("说明"), value: T("蓝牙或内置设备，不占 USB 口"))])
-                    extra[key] = device
+                device = extra[key] ?? addExtra(key, info.product, .other, "HID|\(info.product)")
+                if let address = info.address, let match = bluetooth.first(where: { $0.matches(address: address, name: info.product) }) {
+                    bluetoothOf[key] = match
                 }
             }
             // 先登记的接口编号小，通常就是设备的主要功能
@@ -112,6 +133,15 @@ final class Store: ObservableObject {
             }
             mapped[pointer] = device
         }
+        for (key, match) in bluetoothOf {
+            if let device = extra[key], device.kind == .other { device.kind = match.kind }
+        }
+        // 耳机和音箱不是输入设备，只能从系统的蓝牙列表里知道
+        let used = Set(bluetoothOf.values.map(\.key))
+        for item in bluetooth where item.kind == .audio && !used.contains(item.key) {
+            _ = addExtra(item.key, item.name, .audio, "BT|\(item.name)")
+            bluetoothOf[item.key] = item
+        }
 
         byHID = mapped
         active.removeAll()
@@ -124,8 +154,23 @@ final class Store: ObservableObject {
         updatedAt = Date()
         applyLogi()
         applySystemBatteries()
-        readLogi()
     }
+
+    /// 拖动后把 key 移到 target 的位置。画面还没来得及更新时，方向会对不上，这次就不动。
+    func move(_ key: String, to target: String, down: Bool, inSidebar: Bool) {
+        var list = sidebarDevices
+        if !inSidebar, let device = all.first(where: { $0.key == key }) {
+            let group = treeGroup(device)
+            list = (treeDevices + treeOthers).filter { !$0.isHub && treeGroup($0) == group }
+        }
+        guard let from = list.firstIndex(where: { $0.key == key }), let to = list.firstIndex(where: { $0.key == target }),
+              from != to, (to > from) == down else { return }
+        list.insert(list.remove(at: from), at: to)
+        settings.order = DeviceOrder.remember(settings.order, list)
+    }
+
+    /// 主窗口里只有同一组的设备可以互换位置
+    func treeGroup(_ device: Device) -> String { device.parent?.key ?? (device.key.hasPrefix("usb:") ? "usb" : "other") }
 
     /// 同型号的设备共用一个名字
     func rename(_ device: Device, to name: String) {
@@ -159,6 +204,13 @@ final class Store: ObservableObject {
             if entry == 0 { return }
             IOObjectRelease(entry)
         }
+    }
+
+    /// 蓝牙耳机连上或断开时声卡会变
+    private func watchAudio() {
+        var address = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDevices, mScope: kAudioObjectPropertyScopeGlobal,
+                                                 mElement: kAudioObjectPropertyElementMain)
+        AudioObjectAddPropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &address, .main) { [weak self] _, _ in self?.scheduleRefresh() }
     }
 
     // MARK: 输入活动
@@ -202,7 +254,8 @@ final class Store: ObservableObject {
             entryID: entryID,
             location: text(kIOHIDTransportKey) == "USB" ? number(kIOHIDLocationIDKey)?.uint32Value : nil,
             usage: number(kIOHIDPrimaryUsageKey)?.intValue ?? 0,
-            product: text(kIOHIDProductKey) ?? "输入设备")
+            product: text(kIOHIDProductKey) ?? "输入设备",
+            address: text(kIOHIDTransportKey)?.hasPrefix("Bluetooth") == true ? BluetoothDevice.normalize(text(kIOHIDSerialNumberKey) ?? "") : nil)
         scheduleRefresh()
     }
 
@@ -336,8 +389,49 @@ final class Store: ObservableObject {
     private func applySystemBatteries() {
         let levels = Scanner.systemBatteries()
         for device in all {
-            if let percent = levels[device.name] { device.battery = Battery(percent: percent) }
+            if let percent = levels[device.name] ?? bluetoothOf[device.key]?.percent { device.battery = Battery(percent: percent) }
         }
+        remindLowBattery()
+    }
+
+    private func readBluetooth() {
+        guard !readingBluetooth else { return }
+        readingBluetooth = true
+        lastBluetoothRead = Date()
+        Thread.detachNewThread { [weak self] in
+            let found = BluetoothDevice.readConnected()
+            DispatchQueue.main.async {
+                self?.readingBluetooth = false
+                self?.apply(found)
+            }
+        }
+    }
+
+    func apply(_ found: [BluetoothDevice]) {
+        guard found != bluetooth else { return }
+        bluetooth = found
+        show(devices)
+    }
+
+    func setLowBattery(_ percent: Int) {
+        settings.lowBattery = min(max(percent, AppSettings.lowBatteryRange.lowerBound), AppSettings.lowBatteryRange.upperBound)
+        remindLowBattery()
+    }
+
+    /// 每个设备只提醒一次，充过电以后再变低才会重新提醒。几个设备同时变低时合成一条。
+    func remindLowBattery() {
+        var lines: [String] = []
+        for device in all {
+            guard let battery = device.battery, battery.online, let percent = battery.percent else { continue }
+            if battery.isLow(at: settings.lowBattery) {
+                guard settings.lowBatteryAlert, settings.lowBatteryAlerted.insert(device.nameKey).inserted else { continue }
+                lines.append(T("{0}：{1}%", device.shortName, percent))
+            } else if battery.charging || percent >= settings.lowBattery + 5 {
+                // 高出 5% 才算充过电，免得电量在界线上来回跳时反复弹
+                settings.lowBatteryAlerted.remove(device.nameKey)
+            }
+        }
+        if !lines.isEmpty { onLowBattery(lines.joined(separator: "\n")) }
     }
 
     private func readLogi() {
@@ -377,5 +471,6 @@ final class Store: ObservableObject {
             let lowest = online.min { ($0.battery.percent ?? 101) < ($1.battery.percent ?? 101) }
             device.battery = (lowest ?? sorted.first)?.battery
         }
+        remindLowBattery()
     }
 }

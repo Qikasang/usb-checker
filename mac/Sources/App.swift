@@ -1,6 +1,7 @@
 import AppKit
 import Combine
 import SwiftUI
+import UserNotifications
 
 /// 点最小化时不进程序坞，而是缩成侧边栏
 final class MainWindow: NSWindow {
@@ -97,7 +98,7 @@ final class SidebarPanel: NSPanel {
     }
 }
 
-final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelegate, UNUserNotificationCenterDelegate {
     private let settings: AppSettings
     private let store: Store
     private var window: MainWindow?
@@ -116,12 +117,48 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         buildMainMenu()
         buildWindows()
         buildStatusItem()
+        UNUserNotificationCenter.current().delegate = self
+        store.onLowBattery = { [weak self] text in self?.notifyLowBattery(text) }
         store.start()
-        showMain()
+        AutoStart.follow()
+        if CommandLine.arguments.contains(AutoStart.argument) { showSidebar() } else { showMain() }
         languageWatch = settings.$language.dropFirst().removeDuplicates().receive(on: RunLoop.main).sink { [weak self] _ in
             self?.buildMainMenu()
             self?.store.refresh() // 设备属性里的文字在扫描时生成
         }
+    }
+
+    /// 用系统通知提醒。第一次会请求通知权限；不能发通知时，改为在菜单栏图标下面弹一个小框。
+    private func notifyLowBattery(_ text: String) {
+        let center = UNUserNotificationCenter.current()
+        center.requestAuthorization(options: [.alert, .sound]) { [weak self] allowed, _ in
+            func fallBack() { DispatchQueue.main.async { self?.popLowBattery(text) } }
+            guard allowed else { return fallBack() }
+            let content = UNMutableNotificationContent()
+            content.title = T("设备电量低")
+            content.body = text
+            content.sound = .default
+            center.add(UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil)) { error in
+                if error != nil { fallBack() }
+            }
+        }
+    }
+
+    private func popLowBattery(_ text: String) {
+        guard let button = statusItem?.button else { return }
+        let popover = NSPopover()
+        popover.behavior = .transient
+        popover.contentViewController = NSHostingController(rootView: VStack(alignment: .leading, spacing: 4) {
+            Text(T("设备电量低")).font(.headline)
+            Text(text)
+        }.padding(14))
+        popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+    }
+
+    /// 程序在最前面时也显示通知
+    func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
+                                withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
+        completionHandler([.banner, .sound])
     }
 
     private func buildMainMenu() {
@@ -202,6 +239,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 enum Main {
     @MainActor static func main() {
         let app = NSApplication.shared
+        if let index = CommandLine.arguments.firstIndex(of: "--selftest"), index + 1 < CommandLine.arguments.count {
+            SelfTest.run(saveTo: URL(fileURLWithPath: CommandLine.arguments[index + 1]))
+        }
         let delegate = AppDelegate()
         app.delegate = delegate
         app.setActivationPolicy(.regular)

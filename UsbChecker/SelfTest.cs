@@ -178,6 +178,18 @@ public partial class MainWindow
         SetBattery(_devices.First(d => d.Shown && d.HasSpeed && !d.IsStorage), true, 12, false, false);
         await Task.Delay(200);
         Shot((FrameworkElement)Content, "window-low.png");
+        SetUiSize(150);
+        OnPick(this, new RoutedEventArgs());
+        await Task.Delay(400);
+        double popup = (PickPanel.PointToScreen(new Point(100, 0)).X - PickPanel.PointToScreen(new Point(0, 0)).X) / (PointToScreen(new Point(100, 0)).X - PointToScreen(new Point(0, 0)).X);
+        double tall = PickPanel.ActualHeight * popup;
+        Check($"界面 150% 时「自定义」也放大到 {popup:0.00} 倍，高 {tall:0}，放得下", Math.Abs(popup - 1.5) < 0.02 && tall <= SystemParameters.WorkArea.Height);
+        Check("界面 150% 时主窗口顶栏和详情没有被挤出去", BtnPick.TranslatePoint(new Point(BtnPick.ActualWidth, 0), this).X <= ActualWidth && ActualWidth >= Math.Min(820 * 1.5, SystemParameters.WorkArea.Width) - 1);
+        Shot((FrameworkElement)Content, "window-150.png");
+        Shot(PickPanel, "picker-150.png");
+        PickPopup.IsOpen = false;
+        SetUiSize(100);
+        await Task.Delay(200);
         ApplyBatteries();
         OnPick(this, new RoutedEventArgs());
         await Task.Delay(400);
@@ -301,6 +313,22 @@ public partial class MainWindow
         _sidebar.ResetSize();
         await Task.Delay(300);
         Check($"双击恢复默认大小（{w0:0}x{h0:0}，恢复后 {_sidebar.ActualWidth:0}x{_sidebar.ActualHeight:0}）", Math.Abs(_sidebar.ActualWidth - w0) < 1 && Math.Abs(_sidebar.ActualHeight - h0) < 1);
+
+        SetUiSize(150);
+        await Task.Delay(300);
+        Check($"界面 150% 时小窗等比放大到 {_sidebar.ActualWidth:0}x{_sidebar.ActualHeight:0}，仍然贴边", Math.Abs(_sidebar.ActualWidth - w0 * 1.5) < 2 && _sidebar.ActualHeight > h0 * 1.4 && docked());
+        Check("放大后按钮还能按到", _sidebar.HitAtHide() && _sidebar.HitAtGrip());
+        _sidebar.ResizeFrom(new Size(_sidebar.ActualWidth, _sidebar.ActualHeight), outward * 30, 0);
+        await Task.Delay(300);
+        Check("放大后拖 30 就宽 30", Math.Abs(_sidebar.ActualWidth - w0 * 1.5 - 30) < 2);
+        _sidebar.ResetSize();
+        await Task.Delay(300);
+        Shot(side, "sidebar-150.png");
+        SetUiSize(999);
+        Check("界面大小最大 200%", _settings.UiSize == 200 && !BtnSizeMore.IsEnabled);
+        SetUiSize(100);
+        await Task.Delay(300);
+        Check("调回 100% 后和原来一样大", Math.Abs(_sidebar.ActualWidth - w0) < 1 && Math.Abs(_sidebar.ActualHeight - h0) < 1);
 
         _sidebar.SetLocked(true);
         await Task.Delay(300);
@@ -429,14 +457,18 @@ public partial class MainWindow
         }
         Check("所有文字都有译文" + string.Join(" | ", Lang.Missing.Keys), Lang.Missing.IsEmpty);
 
-        string Reply(string tag, string url = "https://github.com/Qikasang/usb-checker/releases/download/v9.0.0/UsbChecker-Windows.zip", string digest = "sha256:d59520c0f2b879f258f77f1bc9284469df77f06a84183119de7e835bbf4b8949") =>
-            $$"""{"tag_name":"{{tag}}","assets":[{"name":"UsbChecker-Mac.zip"},{"name":"UsbChecker-Windows.zip","size":66444829,"digest":"{{digest}}","browser_download_url":"{{url}}"}]}""";
+        string Reply(string tag, string url = "https://github.com/Qikasang/usb-checker/releases/download/v9.0.0/UsbChecker-Windows-9.0.0.zip", string digest = "sha256:d59520c0f2b879f258f77f1bc9284469df77f06a84183119de7e835bbf4b8949") =>
+            $$"""{"tag_name":"{{tag}}","assets":[{"name":"UsbChecker-Windows.zip"},{"name":"UsbChecker-Windows-{{tag.TrimStart('v')}}.zip","size":66444829,"digest":"{{digest}}","browser_download_url":"{{url}}"}]}""";
         static bool Refused(string json) { try { Updater.Parse(json, new Version(0, 10, 0)); return false; } catch (InvalidDataException) { return true; } }
         var ten = new Version(0, 10, 0);
         Check("更新：0.10.1 和 0.11.0 比 0.10.0 新", Updater.Parse(Reply("v0.10.1"), ten) != null && Updater.Parse(Reply("v0.11.0"), ten)?.Size == 66444829);
         Check("更新：0.9.0 和 0.10.0 不算新版本", Updater.Parse(Reply("v0.9.0"), ten) == null && Updater.Parse(Reply("v0.10.0"), ten) == null);
         Check("更新：不接受别处的下载地址", Refused(Reply("v9.0.0", "https://example.com/UsbChecker-Windows.zip")));
         Check("更新：没有校验值就不下载", Refused(Reply("v9.0.0", digest: "")) && Refused("{}") && Refused("<html>"));
+
+        var next = new Version(9, 8, 7);
+        Check("更新：文件名里的版本号跟着变，自己起的名字不变", Updater.TargetFor($@"C:\x\UsbChecker-{Updater.Current}.exe", next) == @"C:\x\UsbChecker-9.8.7.exe" && Updater.TargetFor(@"C:\x\UsbChecker.exe", next) == @"C:\x\UsbChecker.exe");
+        Check("蓝牙设备直接列在适配器下面，适配器默认展开", _devices.Where(d => d.BluetoothDevNode != 0 && d.Parent is { } p && p.Key != "__other__").All(d => Cm.IsUsbDevice(d.Parent!.Key)));
 
         // 真机应答，按十六进制原样保存
         static byte[] Frame(string hex, int length) { var b = new byte[length]; Convert.FromHexString(hex).CopyTo(b, 0); return b; }

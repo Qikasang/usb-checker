@@ -16,8 +16,8 @@ Get the latest version from [Releases](../../releases):
 
 | System | File | How to open |
 | --- | --- | --- |
-| Windows 10 / 11 (64-bit) | `UsbChecker-Windows.zip` | Unzip and double-click `UsbChecker.exe`. No installation or administrator rights needed. |
-| macOS 13 or later | `UsbChecker-Mac.zip` | Unzip and double-click USB Checker. |
+| Windows 10 / 11 (64-bit) | `UsbChecker-Windows-version.zip` | Unzip and double-click `UsbChecker-version.exe`. No installation or administrator rights needed. |
+| macOS 13 or later | `UsbChecker-Mac-version.zip` | Unzip and double-click USB Checker. |
 
 The app has no code-signing certificate, so your system will warn you the first time:
 
@@ -35,17 +35,18 @@ The app has no code-signing certificate, so your system will warn you the first 
 | Read/write speed and free space of USB drives and SD cards | ✓ | ✓ |
 | Resizable sidebar docked to the screen edge, with a lock against accidental clicks | ✓ | ✓ |
 | Choose which devices and details to show | ✓ | ✓ |
-| Drag devices to change their order | ✓ | Not yet |
+| Drag devices to change their order | ✓ | ✓ |
 | English, Chinese and Japanese interface | ✓ | ✓ |
-| Bluetooth keyboards, mice, headsets and controllers have their own icons | ✓ | Not yet |
+| Bluetooth keyboards, mice, headsets and controllers have their own icons | ✓ | ✓ |
+| Adjustable interface size | ✓ | Not yet |
 | Give devices your own names | ✓ | ✓ |
 | Battery level of Logitech wireless devices | ✓ | ✓ |
 | Battery level of some 2.4 GHz mice and keyboards from MCHOSE, ATK, VXE, VGN and others | ✓ | Not yet |
-| Highlight devices with a low battery and notify once | ✓ | Not yet |
-| Battery level of Bluetooth devices | ✓ | Apple keyboards and mice only |
+| Highlight devices with a low battery and notify once | ✓ | ✓ |
+| Battery level of Bluetooth devices | ✓ | ✓ |
 | Live polling rate (Hz) while a mouse or controller is moving | ✓ | Not yet |
 | Polling rate test: average, peak, steadiness | ✓ | Not yet |
-| Start with the system | ✓ | Not yet |
+| Start with the system | ✓ | ✓ |
 | Updates inside the app | ✓ | Not yet |
 | Free ports, transfer endpoints, polling interval | ✓ | Not yet |
 
@@ -59,7 +60,7 @@ The macOS version is new and has not been tested much. Please open an issue if s
 
 **Changing the order** (Windows): drag a device up or down in the main window or the sidebar. Both share the same order. The main window shows where each device is plugged in, so a device can only move within its own hub. Unlock the sidebar before dragging there. "Customize" has a button to reset the order.
 
-**Starting with Windows**: click "Customize" in the main window and turn on "Start with Windows, sidebar only". It is off by default, and it keeps working after you update.
+**Starting with Windows**: click "Customize" in the main window and turn on "Start with Windows, sidebar only" ("Open at login" on a Mac). It is off by default, and it keeps working after you update.
 
 **Updates** (Windows): once a day the app asks GitHub whether there is a new version. If there is, an update button appears at the top right of the main window, and nothing is downloaded until you click it. The file is verified before it replaces the old one, and your settings are kept. Under "Customize" you can check right away or turn the automatic check off.
 

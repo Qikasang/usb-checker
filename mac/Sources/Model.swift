@@ -71,7 +71,7 @@ struct Battery: Equatable {
         guard let percent = percent else { return charging ? T("充电中") : "" }
         return charging ? T("充电 {0}%", percent) : approximate ? T("约 {0}%", percent) : "\(percent)%"
     }
-    var isLow: Bool { online && !charging && (percent ?? 100) <= 20 }
+    func isLow(at level: Int) -> Bool { online && !charging && (percent ?? 100) <= level }
 }
 
 /// 一台设备。key 在插拔刷新之间保持不变：USB 设备用位置编号，其他输入设备用名字。
@@ -180,7 +180,7 @@ final class Device: ObservableObject, Identifiable {
 
 /// 用户设置，存在 UserDefaults。
 final class AppSettings: ObservableObject {
-    private let store = UserDefaults.standard
+    private let store: UserDefaults
 
     /// 界面语言：zh、en、ja，空 = 跟随系统
     @Published var language: String {
@@ -204,9 +204,20 @@ final class AppSettings: ObservableObject {
     @Published var names: [String: String] { didSet { store.set(names, forKey: "names") } }
     @Published var hidden: Set<String> { didSet { store.set(Array(hidden), forKey: "hidden") } }
 
-    init() {
-        let saved = UserDefaults.standard
-        saved.register(defaults: ["showRate": true, "showSpeed": false, "showBattery": true, "showGlow": true, "showStorage": true, "sidebarWidth": 246.0])
+    /// 用户拖出来的设备顺序，见 DeviceOrder
+    @Published var order: [[String]] { didSet { store.set(order, forKey: "order") } }
+
+    static let lowBatteryRange = 5...50
+    /// 电量降到多少算低，百分比
+    @Published var lowBattery: Int { didSet { store.set(lowBattery, forKey: "lowBattery") } }
+    @Published var lowBatteryAlert: Bool { didSet { store.set(lowBatteryAlert, forKey: "lowBatteryAlert") } }
+    /// 已经提醒过、还没充电的设备
+    var lowBatteryAlerted: Set<String> { didSet { store.set(Array(lowBatteryAlerted), forKey: "lowBatteryAlerted") } }
+
+    init(saved: UserDefaults = .standard) {
+        store = saved
+        saved.register(defaults: ["showRate": true, "showSpeed": false, "showBattery": true, "showGlow": true, "showStorage": true, "sidebarWidth": 246.0,
+                                  "lowBattery": 20, "lowBatteryAlert": true])
         let chosen = saved.string(forKey: "language") ?? ""
         language = chosen
         Lang.set(chosen)
@@ -221,7 +232,13 @@ final class AppSettings: ObservableObject {
         sidebarHeight = saved.double(forKey: "sidebarHeight")
         names = (saved.dictionary(forKey: "names") as? [String: String]) ?? [:]
         hidden = Set(saved.stringArray(forKey: "hidden") ?? [])
+        order = (saved.array(forKey: "order") as? [[String]]) ?? []
+        lowBattery = min(max(saved.integer(forKey: "lowBattery"), AppSettings.lowBatteryRange.lowerBound), AppSettings.lowBatteryRange.upperBound)
+        lowBatteryAlert = saved.bool(forKey: "lowBatteryAlert")
+        lowBatteryAlerted = Set(saved.stringArray(forKey: "lowBatteryAlerted") ?? [])
     }
+
+    func isLow(_ device: Device) -> Bool { device.battery?.isLow(at: lowBattery) == true }
 
     func isShown(_ device: Device) -> Bool { !hidden.contains(device.prefKey) }
 

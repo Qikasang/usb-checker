@@ -155,13 +155,16 @@ public partial class SidebarWindow : Window
 
     // ---- 大小 ----
 
-    void ApplySize()
+    internal void ApplySize()
     {
-        Width = _settings.SidebarWidth > 0 ? Math.Clamp(_settings.SidebarWidth, MinSideWidth, MaxSideWidth) : DefaultWidth;
+        // 设置里记的是界面大小 100% 时的尺寸
+        double scale = _settings.Scale;
+        ((FrameworkElement)Content).LayoutTransform = new ScaleTransform(scale, scale);
+        Width = (_settings.SidebarWidth > 0 ? Math.Clamp(_settings.SidebarWidth, MinSideWidth, MaxSideWidth) : DefaultWidth) * scale;
         if (_settings.SidebarHeight > 0)
         {
             SizeToContent = SizeToContent.Manual;
-            Height = Math.Max(MinSideHeight, _settings.SidebarHeight);
+            Height = Math.Max(MinSideHeight, _settings.SidebarHeight) * scale;
         }
         else SizeToContent = SizeToContent.Height;
     }
@@ -184,8 +187,9 @@ public partial class SidebarWindow : Window
     /// <summary>从 start 大小开始，鼠标移动了 (dx, dy) 之后的大小。贴着屏幕的那条边不动。</summary>
     internal void ResizeFrom(Size start, double dx, double dy)
     {
-        if (dx != 0) _settings.SidebarWidth = Math.Clamp(start.Width + (_onLeft ? dx : -dx), MinSideWidth, MaxSideWidth);
-        if (dy != 0) _settings.SidebarHeight = Math.Clamp(start.Height + dy, MinSideHeight, Math.Max(MinSideHeight, MaxHeight));
+        double scale = _settings.Scale;
+        if (dx != 0) _settings.SidebarWidth = Math.Clamp((start.Width + (_onLeft ? dx : -dx)) / scale, MinSideWidth, MaxSideWidth);
+        if (dy != 0) _settings.SidebarHeight = Math.Clamp((start.Height + dy) / scale, MinSideHeight, Math.Max(MinSideHeight, MaxHeight / scale));
         ApplySize();
     }
 

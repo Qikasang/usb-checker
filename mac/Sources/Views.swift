@@ -36,11 +36,12 @@ struct IconTile: View {
 
 struct BatteryView: View {
     let battery: Battery
+    let low: Bool
 
     var body: some View {
         HStack(spacing: 5) {
             if let percent = battery.percent { shape(percent) }
-            Text(battery.text).font(.system(size: 11)).foregroundColor(battery.isLow ? Theme.danger : Theme.muted)
+            Text(battery.text).font(.system(size: 11)).foregroundColor(low ? Theme.danger : Theme.muted)
         }
         .fixedSize()
     }
@@ -50,7 +51,7 @@ struct BatteryView: View {
             ZStack(alignment: .leading) {
                 RoundedRectangle(cornerRadius: 3).stroke(Color(hex: 0x6F7990), lineWidth: 1)
                 RoundedRectangle(cornerRadius: 1.5)
-                    .fill(battery.isLow ? Theme.danger : Color(hex: 0x5BD68A))
+                    .fill(low ? Theme.danger : Color(hex: 0x5BD68A))
                     .frame(width: max(2, 17 * CGFloat(min(percent, 100)) / 100))
                     .padding(2)
             }
@@ -87,6 +88,7 @@ struct MainView: View {
     let toSidebar: () -> Void
     @State private var selection: String?
     @State private var customizing = false
+    @StateObject private var drag = RowDrag()
 
     var body: some View {
         VStack(spacing: 0) {
@@ -182,8 +184,15 @@ struct MainView: View {
 
     private func row(_ device: Device) -> some View {
         DeviceRow(device: device, settings: settings, selected: selection == device.key)
-            .padding(.leading, CGFloat(device.depth) * 24)
             .onTapGesture { selection = device.key }
+            .overlay {
+                if !device.isHub {
+                    DragHandle(drag: drag, key: device.key, group: store.treeGroup(device),
+                               move: { store.move($0, to: $1, down: $2, inSidebar: false) }, tap: { selection = device.key })
+                }
+            }
+            .opacity(drag.dragging == device.key ? 0.6 : 1)
+            .padding(.leading, CGFloat(device.depth) * 24)
     }
 
     private var detail: some View {
@@ -216,8 +225,10 @@ struct DeviceRow: View {
     let selected: Bool
     @State private var hovering = false
 
+    private var isLow: Bool { settings.isLow(device) }
     private var fill: Color {
         if selected { return Theme.card }
+        if isLow { return Theme.danger.opacity(0.22) }
         return hovering ? Theme.panel : Color.clear
     }
 
@@ -236,7 +247,7 @@ struct DeviceRow: View {
         }
         .padding(EdgeInsets(top: 8, leading: 10, bottom: 8, trailing: 10))
         .background(RoundedRectangle(cornerRadius: 10).fill(fill))
-        .overlay(RoundedRectangle(cornerRadius: 10).stroke(selected ? Color(hex: 0x35506B) : Color.clear))
+        .overlay(RoundedRectangle(cornerRadius: 10).stroke(isLow ? Theme.danger.opacity(0.6) : selected ? Color(hex: 0x35506B) : Color.clear))
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
     }
@@ -247,7 +258,7 @@ struct DeviceRow: View {
                 Chip(background: Color(hex: 0x1B3A54)) { Text(T("{0} 次/秒", device.rate)).foregroundColor(Theme.accent) }
             }
             if settings.showBattery, let battery = device.battery, !battery.text.isEmpty {
-                Chip { BatteryView(battery: battery) }
+                Chip { BatteryView(battery: battery, low: isLow) }
             }
             if settings.showStorage, let total = device.storageTotal {
                 Chip { Text(total.freeText).foregroundColor(Theme.muted) }
@@ -404,6 +415,8 @@ struct SplitRow: View {
 struct CustomizeView: View {
     @ObservedObject var store: Store
     @ObservedObject var settings: AppSettings
+    @State private var autoStart = AutoStart.isOn
+    @State private var autoStartHint = ""
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -414,17 +427,50 @@ struct CustomizeView: View {
             toggle(T("硬盘和存储卡的剩余空间"), $settings.showStorage)
             toggle(T("有输入时闪烁"), $settings.showGlow)
             Divider()
+            lowBattery
+            Divider()
             deviceList
             Divider()
             toggle(T("关掉的设备在主窗口里也隐藏"), $settings.hideInTree)
+            toggle(T("登录后自动启动，只显示侧边栏"), Binding(get: { autoStart }, set: { setAutoStart($0) }))
+            if !autoStartHint.isEmpty { hint(autoStartHint) }
         }
         .padding(18)
         .frame(width: 320)
     }
 
+    private func hint(_ text: String) -> some View {
+        Text(text).font(.system(size: 11)).foregroundColor(Theme.muted).fixedSize(horizontal: false, vertical: true)
+    }
+
+    private var lowBattery: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text(T("电量降到 {0}% 时高亮设备", settings.lowBattery)).lineLimit(2)
+                Spacer()
+                Stepper("", onIncrement: { store.setLowBattery(settings.lowBattery + 5) }, onDecrement: { store.setLowBattery(settings.lowBattery - 5) })
+                    .labelsHidden()
+            }
+            toggle(T("同时弹一次通知"), $settings.lowBatteryAlert)
+                .help(T("充过电以后再降到这个电量，会重新提醒"))
+                .onChange(of: settings.lowBatteryAlert) { _ in store.remindLowBattery() }
+        }
+    }
+
+    private func setAutoStart(_ on: Bool) {
+        autoStartHint = ""
+        if on && AutoStart.isInTemporaryPlace {
+            autoStartHint = T("请先把 USB Checker 拖到「应用程序」文件夹，重新打开后再开启。")
+            return
+        }
+        do { try AutoStart.set(on) } catch { autoStartHint = error.localizedDescription }
+        autoStart = AutoStart.isOn
+    }
+
     private var deviceList: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text(T("侧边栏里显示的设备")).font(.system(size: 12)).foregroundColor(Theme.muted)
+            hint(T("在主窗口或小窗里按住设备上下拖动，可以调整顺序。"))
             ScrollView {
                 VStack(spacing: 12) {
                     ForEach(store.selectable) { device in
@@ -432,7 +478,7 @@ struct CustomizeView: View {
                     }
                 }
             }
-            .frame(height: min(340, CGFloat(store.selectable.count) * 34))
+            .frame(height: min(240, CGFloat(store.selectable.count) * 34))
         }
     }
 
@@ -452,6 +498,7 @@ struct SidebarView: View {
     @ObservedObject var settings: AppSettings
     let openMain: () -> Void
     let hide: () -> Void
+    @StateObject private var drag = RowDrag()
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -481,7 +528,13 @@ struct SidebarView: View {
                     .foregroundColor(Theme.muted)
                     .padding(8)
             }
-            ForEach(store.sidebarDevices) { device in SidebarRow(device: device, settings: settings) }
+            ForEach(store.sidebarDevices) { device in
+                SidebarRow(device: device, settings: settings)
+                    .overlay {
+                        DragHandle(drag: drag, key: device.key, group: "sidebar", move: { store.move($0, to: $1, down: $2, inSidebar: true) })
+                    }
+                    .opacity(drag.dragging == device.key ? 0.6 : 1)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -569,10 +622,12 @@ struct SidebarRow: View {
             }
             Spacer(minLength: 0)
             if settings.showBattery, let battery = device.battery, !battery.text.isEmpty {
-                BatteryView(battery: battery)
+                BatteryView(battery: battery, low: settings.isLow(device))
             }
         }
         .padding(EdgeInsets(top: 5, leading: 6, bottom: 5, trailing: 6))
+        .background(RoundedRectangle(cornerRadius: 10).fill(settings.isLow(device) ? Theme.danger.opacity(0.22) : Color.clear))
+        .overlay(RoundedRectangle(cornerRadius: 10).stroke(settings.isLow(device) ? Theme.danger.opacity(0.6) : Color.clear))
     }
 }
 

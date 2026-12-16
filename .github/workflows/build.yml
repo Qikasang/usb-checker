@@ -25,11 +25,17 @@ jobs:
         with:
           dotnet-version: 8.0.x
       - run: dotnet publish UsbChecker/UsbChecker.csproj -c Release -o out
-      - run: Compress-Archive out/UsbChecker.exe UsbChecker-Windows.zip
+      # 不带版本号的那份给 0.12 和 0.13 的软件内更新用，它们只认这个名字
+      - name: Package
+        run: |
+          $v = ([xml](Get-Content UsbChecker/UsbChecker.csproj)).SelectSingleNode('//Version').InnerText
+          Compress-Archive out/UsbChecker.exe UsbChecker-Windows.zip
+          Copy-Item out/UsbChecker.exe "UsbChecker-$v.exe"
+          Compress-Archive "UsbChecker-$v.exe" "UsbChecker-Windows-$v.zip"
       - uses: actions/upload-artifact@v7
         with:
           name: UsbChecker-Windows
-          path: UsbChecker-Windows.zip
+          path: UsbChecker-Windows*.zip
           if-no-files-found: error
 
   # 微软商店的安装包，在 Partner Center 手动上传
@@ -62,7 +68,9 @@ jobs:
       - uses: actions/checkout@v7
       - run: bash mac/build.command
       - name: Package
-        run: ditto -c -k --keepParent "mac/dist/USB Checker.app" UsbChecker-Mac.zip
+        run: |
+          V=$(plutil -extract CFBundleShortVersionString raw mac/Info.plist)
+          ditto -c -k --keepParent "mac/dist/USB Checker.app" "UsbChecker-Mac-$V.zip"
       - name: Launch check
         run: |
           "mac/dist/USB Checker.app/Contents/MacOS/UsbChecker" > app.log 2>&1 &
@@ -71,10 +79,22 @@ jobs:
           screencapture -x mac-screen.png || true
           if ! kill -0 "$PID"; then cat app.log; echo "程序启动后退出了"; exit 1; fi
           kill "$PID"
+      - name: Self test
+        run: |
+          APP="mac/dist/USB Checker.app"
+          "$APP/Contents/MacOS/UsbChecker" --selftest selftest > selftest.log 2>&1 && OK=1 || OK=0
+          cat selftest.log
+          echo "::notice title=Mac self test::$(grep -c '^PASS' selftest.log) 项通过；$(grep -E '^FAIL|没通过|rror' selftest.log | head -20 | tr '\n' '；')"
+          [ "$OK" = 1 ]
+      - name: Open at login check
+        run: |
+          launchctl bootstrap "gui/$(id -u)" selftest/login.plist
+          sleep 8
+          pgrep -fl -- --background && pkill -f -- --background
       - uses: actions/upload-artifact@v7
         with:
           name: UsbChecker-Mac
-          path: UsbChecker-Mac.zip
+          path: UsbChecker-Mac-*.zip
           if-no-files-found: error
       - uses: actions/upload-artifact@v7
         if: always()
@@ -83,6 +103,8 @@ jobs:
           path: |
             mac-screen.png
             app.log
+            selftest.log
+            selftest
 
   # 推送 v 开头的标签后直接公开发布。发布前先改好 .github/release-notes.md
   release:
@@ -97,7 +119,7 @@ jobs:
         with:
           pattern: UsbChecker-*
           merge-multiple: true
-      - run: gh release create "$TAG" UsbChecker-Windows.zip UsbChecker-Mac.zip --repo "$GITHUB_REPOSITORY" --title "USB Checker $TAG" --notes-file .github/release-notes.md
+      - run: gh release create "$TAG" "UsbChecker-Windows-${TAG#v}.zip" "UsbChecker-Mac-${TAG#v}.zip" UsbChecker-Windows.zip --repo "$GITHUB_REPOSITORY" --title "USB Checker $TAG" --notes-file .github/release-notes.md
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}

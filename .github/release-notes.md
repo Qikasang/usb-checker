@@ -6,17 +6,24 @@ See what is on every USB port, live: link speed, polling rate, traffic, battery 
 
 **这一版的改动 / What's new / 変更点**
 
-- Windows：蓝牙键盘、鼠标、耳机和手柄显示各自的图标
-- Windows：蓝牙键盘和鼠标有输入时，亮的是它自己，不再是电脑的蓝牙适配器
-- Windows: Bluetooth keyboards, mice, headsets and controllers have their own icons
-- Windows: input from a Bluetooth keyboard or mouse lights up that device instead of the PC's Bluetooth adapter
-- Windows：Bluetoothキーボード、マウス、ヘッドセット、コントローラーを種類別のアイコンで表示します
-- Windows：Bluetoothキーボードやマウスの入力時に、パソコンのBluetoothアダプターではなく、そのデバイスが光るようになりました
+- Windows：可以在「自定义」里调界面大小，大显示器上看得更清楚
+- Windows：蓝牙设备直接列在电脑的蓝牙适配器下面
+- Mac：可以拖动设备换顺序，低电量时高亮并提醒，登录后自动启动，蓝牙耳机能显示图标和电量
+- 下载的文件名带上了版本号
+- Windows: adjust the interface size under "Customize", easier to read on large monitors
+- Windows: Bluetooth devices are listed right below the PC's Bluetooth adapter
+- Mac: drag devices to reorder them, low battery highlight and notification, open at login, and Bluetooth headsets with icon and battery level
+- Downloaded files now have the version in their names
+- Windows：「カスタマイズ」で画面の大きさを変更できます。大きなモニターでも見やすくなります
+- Windows：Bluetoothデバイスが、パソコンのBluetoothアダプターのすぐ下に並びます
+- Mac：ドラッグで順番を変更、バッテリー残量低下の強調表示と通知、ログイン時の自動起動、Bluetoothヘッドセットのアイコンと残量表示に対応しました
+- ダウンロードするファイル名にバージョン番号が付きました
 
 **下载 / Download / ダウンロード**
 
-- **Windows 10 / 11**：UsbChecker-Windows.zip
-- **macOS 13+**：UsbChecker-Mac.zip（测试版 / beta / ベータ版）
+- **Windows 10 / 11**：UsbChecker-Windows-0.14.0.zip
+- **macOS 13+**：UsbChecker-Mac-0.14.0.zip（测试版 / beta / ベータ版）
+- UsbChecker-Windows.zip：内容相同，给旧版的软件内更新用 / same app, used by older versions to update themselves / 内容は同じです。旧バージョンのアプリ内更新用です
 
 第一次打开时系统会提醒，处理方法见仓库首页的说明。
 Your system will warn you the first time. See the README for how to open the app.

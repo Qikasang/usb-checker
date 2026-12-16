@@ -27,7 +27,6 @@ internal static class Updater
     const string Api = "https://api.github.com/repos/" + Repository + "/releases/latest";
     const string Downloads = "https://github.com/" + Repository + "/releases/download/";
     public const string ReleasesPage = "https://github.com/" + Repository + "/releases/latest";
-    const string ZipName = "UsbChecker-Windows.zip", ExeName = "UsbChecker.exe";
 
     /// <summary>更新后启动新版时带上这个参数和旧进程号，新版等旧版退出后再开始。</summary>
     public const string Argument = "--updated";
@@ -64,8 +63,9 @@ internal static class Updater
             v = Normalize(v);
             if (v <= current) return null;
 
-            var zip = root.GetProperty("assets").EnumerateArray().FirstOrDefault(a => a.GetProperty("name").GetString() == ZipName);
-            if (zip.ValueKind != JsonValueKind.Object) throw new InvalidDataException(ZipName);
+            string name = $"UsbChecker-Windows-{v}.zip";
+            var zip = root.GetProperty("assets").EnumerateArray().FirstOrDefault(a => a.GetProperty("name").GetString() == name);
+            if (zip.ValueKind != JsonValueKind.Object) throw new InvalidDataException(name);
             string url = zip.GetProperty("browser_download_url").GetString() ?? "", digest = zip.GetProperty("digest").GetString() ?? "";
             if (!url.StartsWith(Downloads, StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException("browser_download_url");
             if (!digest.StartsWith("sha256:") || digest.Length != 7 + 64) throw new InvalidDataException("digest");
@@ -109,11 +109,18 @@ internal static class Updater
                 if (done != release.Size || !Convert.ToHexString(hash.GetHashAndReset()).Equals(release.Sha256, StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException("sha256");
             }
             using (var archive = ZipFile.OpenRead(zip))
-                (archive.GetEntry(ExeName) ?? throw new InvalidDataException(ExeName)).ExtractToFile(fresh, true);
+                (archive.Entries.FirstOrDefault(e => e.Name.EndsWith(".exe")) ?? throw new InvalidDataException(".exe")).ExtractToFile(fresh, true);
             return fresh;
         }
         catch { TryDelete(fresh); throw; }
         finally { TryDelete(zip); }
+    }
+
+    /// <summary>文件名里带着现在的版本号时，换成新版本号；用户自己起的名字不动，快捷方式才不会失效。</summary>
+    internal static string TargetFor(string exe, Version version)
+    {
+        string target = Path.Combine(Path.GetDirectoryName(exe) ?? "", Path.GetFileName(exe).Replace(Current.ToString(), version.ToString()));
+        return File.Exists(target) ? exe : target;
     }
 
     /// <summary>
@@ -121,20 +128,20 @@ internal static class Updater
     /// 换完后旧版要马上退出：单文件程序用到还没加载的组件时，会回原来的文件里找。
     /// </summary>
     /// <exception cref="IOException">没换成，旧版仍在原处。</exception>
-    public static void Install(string fresh, string exe)
+    public static void Install(string fresh, string exe, Version version)
     {
-        string old = exe + ".old";
-        var start = new ProcessStartInfo(exe) { UseShellExecute = false, ArgumentList = { Argument, Environment.ProcessId.ToString() } };
+        string target = TargetFor(exe, version), old = target + ".old"; // 新版启动后按自己的名字找旧文件
+        var start = new ProcessStartInfo(target) { UseShellExecute = false, ArgumentList = { Argument, Environment.ProcessId.ToString() } };
         File.Delete(old);
         File.Move(exe, old);
         try
         {
-            File.Move(fresh, exe);
+            File.Move(fresh, target);
             using var started = Process.Start(start);
         }
         catch (Exception ex)
         {
-            TryDelete(exe);
+            TryDelete(target);
             File.Move(old, exe);
             throw new IOException(ex.Message, ex);
         }
