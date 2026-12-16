@@ -83,6 +83,19 @@ public partial class MainWindow
 
         var t = new System.Text.StringBuilder();
         void Check(string what, bool ok) => t.AppendLine($"{(ok ? "PASS" : "FAIL")}  {what}");
+#if !STORE
+        AutoStart.Name = "UsbChecker.SelfTest";
+#endif
+        AutoStart.Enabled = true;
+        bool on = AutoStart.Enabled;
+        AutoStart.Enabled = false;
+        Check("开机自动启动能打开也能关掉", on && !AutoStart.Enabled);
+        if (!_devices.Any(d => d.CanTestPoll))
+        {
+            t.AppendLine("跳过其余检查：没有接 USB 鼠标"); // GitHub 的编译机上就是这样
+            File.WriteAllText(Path.Combine(dir, "selftest.txt"), t.ToString());
+            Quit();
+        }
         foreach (var d in _devices.Where(d => d.IsStorage)) t.AppendLine($"存储：{d.ShortName}：{string.Join("；", d.Volumes.Select(v => $"{v.Name} {v.Text}"))}　{d.LiveText}");
         foreach (int hz in new[] { 1000, 8000 })
         {
@@ -130,14 +143,6 @@ public partial class MainWindow
             _byHandle.Remove(IntPtr.Zero);
         }
         _settings.View.ShowPoll = true;
-
-#if !STORE
-        AutoStart.Name = "UsbChecker.SelfTest";
-#endif
-        AutoStart.Enabled = true;
-        bool on = AutoStart.Enabled;
-        AutoStart.Enabled = false;
-        Check("开机自动启动能打开也能关掉", on && !AutoStart.Enabled);
 
         OnToggleExpand(this, new RoutedEventArgs());
         await Task.Delay(300);
