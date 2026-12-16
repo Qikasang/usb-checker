@@ -10,6 +10,8 @@ public sealed class AppSettings
     public Dictionary<string, bool> Shown { get; set; } = new();
     /// <summary>设备标识 → 用户起的名字。</summary>
     public Dictionary<string, string> Names { get; set; } = new();
+    /// <summary>用户拖出来的设备顺序。</summary>
+    public List<OrderItem> Order { get; set; } = new();
     /// <summary>界面语言：zh、en、ja，空 = 跟随系统。</summary>
     public string Language { get; set; } = "";
     public ViewOptions View { get; set; } = new();
@@ -33,6 +35,7 @@ public sealed class AppSettings
         s.View ??= new();
         s.Shown ??= new();
         s.Names ??= new();
+        s.Order ??= new();
         s.Language ??= "";
         Lang.Current.Set(ReadOnly ? "zh" : s.Language); // 自检按中文界面的文字检查
         ViewOptions.Current = s.View;

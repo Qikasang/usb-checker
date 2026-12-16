@@ -21,6 +21,8 @@ public partial class SidebarWindow : Window
     const double DefaultWidth = 262, MinSideWidth = 190, MaxSideWidth = 600, MinSideHeight = 100;
 
     readonly AppSettings _settings;
+    readonly System.Collections.ObjectModel.ObservableCollection<DeviceNode> _devices = new();
+    readonly DragReorder _drag;
     readonly DispatcherTimer _hover = new() { Interval = TimeSpan.FromMilliseconds(50) };
     readonly DispatcherTimer _hold = new() { Interval = TimeSpan.FromMilliseconds(600) };
     IntPtr _hwnd;
@@ -31,11 +33,16 @@ public partial class SidebarWindow : Window
 
     public event Action? OpenMain;
     public event Action? HideToTray;
+    /// <summary>用户把设备拖成了新的顺序。</summary>
+    internal event Action<IReadOnlyList<DeviceNode>>? Reordered;
 
     public SidebarWindow(AppSettings settings)
     {
         _settings = settings;
         InitializeComponent();
+        Items.ItemsSource = _devices;
+        _drag = new DragReorder(Items);
+        _drag.Reordered += devices => Reordered?.Invoke(devices);
         ApplySize();
         _hover.Tick += (_, _) => { if (GetCursorPos(out var p)) UpdateClickThrough(p.X, p.Y); };
         _hold.Tick += (_, _) => { _hold.Stop(); SetLocked(false); };
@@ -64,7 +71,8 @@ public partial class SidebarWindow : Window
 
     public void SetDevices(List<DeviceNode> devices)
     {
-        Items.ItemsSource = devices;
+        if (_drag.Dragging) return; // 松手后会再来一次
+        DeviceOrder.Arrange(_devices, devices);
         EmptyText.Visibility = devices.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 

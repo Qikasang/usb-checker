@@ -21,6 +21,8 @@
     "鼠标和手柄显示回报率（Hz）": ["Polling rate (Hz) for mice and controllers", "マウスとコントローラーはポーリングレート(Hz)を表示"],
     "关掉后改为显示每秒输入次数": ["When off, inputs per second are shown instead", "オフにすると1秒あたりの入力回数を表示します"],
     "开机自动启动，只显示侧边栏": ["Start with Windows, sidebar only", "Windows起動時に自動で開く（サイドバーのみ）"],
+    "在主窗口或小窗里按住设备上下拖动，可以调整顺序。": ["Drag devices up or down in the main window or the sidebar to change their order.", "メインウィンドウやサイドバーでデバイスを上下にドラッグすると、順番を変えられます。"],
+    "恢复默认顺序": ["Reset order", "順番を元に戻す"],
     "重新扫描": ["Rescan", "再スキャン"],
     "全部展开 / 全部收起": ["Expand all / collapse all", "すべて展開 / すべて折りたたむ"],
     "自定义": ["Customize", "カスタマイズ"],

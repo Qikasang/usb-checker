@@ -247,6 +247,36 @@ public partial class MainWindow
         _sidebar.SetLocked(false);
         Check("解锁后恢复点击", _sidebar.HitAtItems());
 
+        // 把侧边栏最后一个设备拖到最上面，再拖回第二个
+        var rows = _sidebar.Items;
+        List<DeviceNode> Rows() => rows.Items.Cast<DeviceNode>().ToList();
+        var natural = Rows();
+        if (natural.Count >= 3)
+        {
+            var moved = natural[^1];
+            DragReorder.MoveTo(rows, moved, -5);
+            Check("侧边栏：拖到最上面", Rows().SequenceEqual(natural.SkipLast(1).Prepend(moved)));
+            var first = (FrameworkElement)rows.ItemContainerGenerator.ContainerFromIndex(0);
+            var second = (FrameworkElement)rows.ItemContainerGenerator.ContainerFromIndex(1);
+            double target = first.ActualHeight + second.ActualHeight - 3;
+            DragReorder.MoveTo(rows, moved, target);
+            var wanted = Rows();
+            Check("侧边栏：拖到第二个", wanted[0] == natural[0] && wanted[1] == moved);
+            DragReorder.MoveTo(rows, moved, target);
+            Check("侧边栏：鼠标不动时顺序不会来回跳", Rows().SequenceEqual(wanted));
+            var hubPlaces = _byId.Values.SelectMany(n => n.Children.Select((c, i) => (c, i))).Where(x => x.c.IsHub).ToList();
+            OnReordered(Rows());
+            Check("在侧边栏排序不会挪动主窗口里的集线器", hubPlaces.All(x => _byId.Values.Any(n => n.Children.ElementAtOrDefault(x.i) == x.c)));
+            var keys = wanted.Select(d => d.Key).ToList();
+            await RefreshAsync();
+            Check("重新扫描后侧边栏顺序不变", Rows().Select(d => d.Key).SequenceEqual(keys));
+            Shot(side, "sidebar-order.png");
+            Check("选择设备的列表也按这个顺序", PickList.Items.Cast<DeviceNode>().Select(d => d.PrefKey).Where(k => wanted.Any(w => w.PrefKey == k)).SequenceEqual(wanted.Select(w => w.PrefKey).Distinct()));
+            _settings.Order.Clear();
+            await RefreshAsync();
+            Check("恢复默认顺序", Rows().Select(d => d.Key).SequenceEqual(natural.Select(d => d.Key)));
+        }
+
         var victim = _devices.First(d => d.Shown && d.BluetoothDevNode == 0);
         int before = _sidebar.Items.Items.Count;
         victim.Shown = false;
@@ -259,6 +289,24 @@ public partial class MainWindow
 
         ShowMain();
         await Task.Delay(300);
+        Tree.UpdateLayout();
+        var hubRow = (System.Windows.Controls.TreeViewItem)Tree.ItemContainerGenerator.ContainerFromIndex(0);
+        var rootHub = (System.Windows.Controls.ItemsControl?)hubRow.ItemContainerGenerator.ContainerFromIndex(0);
+        if (rootHub != null && rootHub.Items.Cast<DeviceNode>().Where(n => n.InTree).ToList() is { Count: >= 3 } shownRows)
+        {
+            var up = shownRows[^1];
+            up.IsSelected = true;
+            DragReorder.MoveTo(rootHub, up, -5);
+            Check("主窗口：拖到同一个集线器的最上面", rootHub.Items.Cast<DeviceNode>().First(n => n.InTree) == up);
+            Check("主窗口：拖动后仍然选中", Tree.SelectedItem == up && up.IsSelected);
+            OnReordered(rootHub.Items.Cast<DeviceNode>().ToList());
+            await RefreshAsync(); await Task.Delay(200);
+            rootHub = (System.Windows.Controls.ItemsControl)((System.Windows.Controls.TreeViewItem)Tree.ItemContainerGenerator.ContainerFromIndex(0)).ItemContainerGenerator.ContainerFromIndex(0);
+            Check("重新扫描后主窗口顺序不变", rootHub.Items.Cast<DeviceNode>().First(n => n.InTree).Key == up.Key);
+            Shot((FrameworkElement)Content, "window-order.png");
+            _settings.Order.Clear();
+            await RefreshAsync(); await Task.Delay(200);
+        }
         Check("能从侧边栏回到主窗口", IsVisible && !_sidebar.IsVisible && WindowState == WindowState.Normal);
 
         _settings.HideInTree = false;

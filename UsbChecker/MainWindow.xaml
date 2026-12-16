@@ -70,7 +70,9 @@
                             <CheckBox Content="{local:T '硬盘和存储卡的剩余空间'}" IsChecked="{Binding ShowStorage, Source={x:Static local:ViewOptions.Current}}" Margin="0,6"/>
                             <CheckBox Content="{local:T '有输入时闪烁'}" IsChecked="{Binding ShowGlow, Source={x:Static local:ViewOptions.Current}}" Margin="0,6"/>
                             <Border Height="1" Background="{StaticResource Line}" Margin="0,12"/>
-                            <TextBlock Text="{local:T '侧边栏里显示的设备'}" FontSize="12" Foreground="{StaticResource Muted}" Margin="0,0,0,6"/>
+                            <TextBlock Text="{local:T '侧边栏里显示的设备'}" FontSize="12" Foreground="{StaticResource Muted}" Margin="0,0,0,4"/>
+                            <TextBlock Text="{local:T '在主窗口或小窗里按住设备上下拖动，可以调整顺序。'}" FontSize="11.5" Foreground="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,0,0,6"/>
+                            <Button x:Name="BtnResetOrder" Content="{local:T '恢复默认顺序'}" Click="OnResetOrder" HorizontalAlignment="Left" Margin="0,2,0,6" Visibility="Collapsed"/>
                             <ScrollViewer MaxHeight="340" VerticalScrollBarVisibility="Auto">
                                 <ItemsControl x:Name="PickList">
                                     <ItemsControl.ItemTemplate>

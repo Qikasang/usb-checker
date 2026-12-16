@@ -59,6 +59,8 @@ public partial class MainWindow : Window
         _sidebar = new SidebarWindow(_settings);
         _sidebar.OpenMain += ShowMain;
         _sidebar.HideToTray += HideSidebar;
+        _sidebar.Reordered += OnReordered;
+        new DragReorder(Tree).Reordered += OnReordered;
         _tray = CreateTray();
         ApplyLanguage();
         _batteryTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(30) };
@@ -245,6 +247,33 @@ public partial class MainWindow : Window
         // 同型号的设备共用一个名字
         foreach (var other in _devices) if (other != n && other.NameKey == n.NameKey) other.CustomName = n.CustomName;
         _settings.Save();
+    }
+
+    // ---- 顺序 ----
+
+    void OnReordered(IReadOnlyList<DeviceNode> nodes)
+    {
+        DeviceOrder.Remember(_settings.Order, nodes);
+        _settings.Save();
+        ApplyOrder();
+    }
+
+    async void OnResetOrder(object sender, RoutedEventArgs e)
+    {
+        PickPopup.IsOpen = false;
+        _settings.Order.Clear();
+        _settings.Save();
+        await RefreshAsync(); // 重新扫描就是原来的顺序
+    }
+
+    void ApplyOrder()
+    {
+        foreach (var n in _byId.Values.Where(n => n.Children.Count > 1)) DeviceOrder.Arrange(n.Children, DeviceOrder.Sort(_settings.Order, n.Children));
+        DeviceOrder.Arrange(_roots, DeviceOrder.Sort(_settings.Order, _roots));
+        _devices = DeviceOrder.Sort(_settings.Order, _devices);
+        PickList.ItemsSource = DeviceOrder.Sort(_settings.Order, _devices.OrderByDescending(d => d.Online).DistinctBy(d => d.PrefKey));
+        BtnResetOrder.Visibility = _settings.Order.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        UpdateShown();
     }
 
     void UpdateShown()
@@ -530,11 +559,11 @@ public partial class MainWindow : Window
         ApplyVolumes(); // 先用上次读到的容量，免得重新扫描时闪一下
         ApplyBatteries();
         UpdateBluetooth();
-        PickList.ItemsSource = _devices.OrderByDescending(d => d.Online).DistinctBy(d => d.PrefKey).ToList();
         _ = ReadBatteriesAsync();
 
         _roots.Clear();
-        foreach (var r in res.Roots) _roots.Add(r);
+        foreach (var r in DeviceOrder.Sort(_settings.Order, res.Roots)) _roots.Add(r);
+        ApplyOrder();
 
         if (selectedKey != null && _byId.TryGetValue(selectedKey, out var sel)) sel.IsSelected = true;
         else ShowDetail(null);

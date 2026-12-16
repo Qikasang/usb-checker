@@ -33,6 +33,7 @@ The app has no code-signing certificate, so your system will warn you the first 
 | Read/write speed and free space of USB drives and SD cards | ✓ | ✓ |
 | Resizable sidebar docked to the screen edge, with a lock against accidental clicks | ✓ | ✓ |
 | Choose which devices and details to show | ✓ | ✓ |
+| Drag devices to change their order | ✓ | Not yet |
 | English, Chinese and Japanese interface | ✓ | ✓ |
 | Give devices your own names | ✓ | ✓ |
 | Battery level of Logitech wireless devices | ✓ | ✓ |
@@ -46,6 +47,8 @@ The app has no code-signing certificate, so your system will warn you the first 
 The macOS version is new and has not been tested much. Please open an issue if something goes wrong.
 
 **Sidebar**: click "Sidebar" or minimize the window. After you click the lock icon, mouse clicks pass straight through the sidebar. Hold the lock icon for about 0.6 seconds to unlock. Drag the inner edge, bottom edge or lower corner to resize it, and double-click there to restore the default size. The dash button hides the sidebar to the background. To bring it back, click the tray icon on Windows, or choose "Show sidebar" from the menu bar icon on macOS.
+
+**Changing the order** (Windows): drag a device up or down in the main window or the sidebar. Both share the same order. The main window shows where each device is plugged in, so a device can only move within its own hub. Unlock the sidebar before dragging there. "Customize" has a button to reset the order.
 
 **Starting with Windows**: click "Customize" in the main window and turn on the last switch. It is off by default. Only the sidebar appears at startup. After you update, open the new version once and startup will use it from then on.
 
