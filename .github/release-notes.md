@@ -6,9 +6,9 @@ See what is on every USB port, live: link speed, polling rate, traffic, battery 
 
 **这一版的改动 / What's new / 変更点**
 
-- Windows：在主窗口或侧边栏里拖动设备，可以自己调整顺序
-- Windows: drag devices in the main window or the sidebar to change their order
-- Windows：メインウィンドウやサイドバーでデバイスをドラッグして順番を変更できるようになりました
+- Windows：可以在软件里直接更新了。有新版本时主窗口右上角会出现更新按钮
+- Windows: the app can now update itself. An update button appears at the top right of the main window when a new version is out
+- Windows：アプリ内で更新できるようになりました。新しいバージョンがあると、メインウィンドウの右上に更新ボタンが表示されます
 
 **下载 / Download / ダウンロード**
 

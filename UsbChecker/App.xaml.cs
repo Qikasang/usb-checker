@@ -11,6 +11,7 @@ public partial class App : Application
         if (e.Args.Contains("--dump")) AppSettings.ReadOnly = true;
         else
         {
+            Updater.FinishInstall(e.Args);
             // 缩成侧边栏后任务栏里没有图标，再次双击 exe 时应当唤出已经在跑的那个
             _wake = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\UsbChecker.ShowMain", out bool first);
             if (!first) { _wake.Set(); Environment.Exit(0); }

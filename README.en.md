@@ -42,6 +42,7 @@ The app has no code-signing certificate, so your system will warn you the first 
 | Live polling rate (Hz) while a mouse or controller is moving | ✓ | Not yet |
 | Polling rate test: average, peak, steadiness | ✓ | Not yet |
 | Start with the system | ✓ | Not yet |
+| Updates inside the app | ✓ | Not yet |
 | Free ports, transfer endpoints, polling interval | ✓ | Not yet |
 
 The macOS version is new and has not been tested much. Please open an issue if something goes wrong.
@@ -50,7 +51,9 @@ The macOS version is new and has not been tested much. Please open an issue if s
 
 **Changing the order** (Windows): drag a device up or down in the main window or the sidebar. Both share the same order. The main window shows where each device is plugged in, so a device can only move within its own hub. Unlock the sidebar before dragging there. "Customize" has a button to reset the order.
 
-**Starting with Windows**: click "Customize" in the main window and turn on the last switch. It is off by default. Only the sidebar appears at startup. After you update, open the new version once and startup will use it from then on.
+**Starting with Windows**: click "Customize" in the main window and turn on "Start with Windows, sidebar only". It is off by default, and it keeps working after you update.
+
+**Updates** (Windows): once a day the app asks GitHub whether there is a new version. If there is, an update button appears at the top right of the main window, and nothing is downloaded until you click it. The file is verified before it replaces the old one, and your settings are kept. Under "Customize" you can check right away or turn the automatic check off.
 
 **Changing the language**: click the globe button at the top right of the main window. By default the app follows your system language.
 
@@ -60,7 +63,7 @@ The macOS version is new and has not been tested much. Please open an issue if s
 
 ## Privacy
 
-The app does not connect to the internet. Turning on "Start with Windows" adds one entry to your Windows startup apps, and turning it off removes it. It only counts how many inputs each device sends. It does not read or record which keys you press. Battery levels of 2.4 GHz devices come from read-only queries that do not change device settings.
+The Windows version goes online only for updates. Once a day it asks GitHub for the latest version number. It sends no user or device information, and you can turn this off under "Customize". The macOS version does not go online. See the [privacy policy](PRIVACY.md) for details. Turning on "Start with Windows" adds one entry to your Windows startup apps, and turning it off removes it. It only counts how many inputs each device sends. It does not read or record which keys you press. Battery levels of 2.4 GHz devices come from read-only queries that do not change device settings.
 
 ## Known limits
 

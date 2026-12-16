@@ -12,6 +12,8 @@ public sealed class AppSettings
     public Dictionary<string, string> Names { get; set; } = new();
     /// <summary>用户拖出来的设备顺序。</summary>
     public List<OrderItem> Order { get; set; } = new();
+    /// <summary>打开软件后自动看看有没有新版本。</summary>
+    public bool CheckUpdates { get; set; } = true;
     /// <summary>界面语言：zh、en、ja，空 = 跟随系统。</summary>
     public string Language { get; set; } = "";
     public ViewOptions View { get; set; } = new();

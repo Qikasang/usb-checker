@@ -332,6 +332,14 @@ public partial class MainWindow
             seen.AddRange(Texts(PickPanel).Select(x => x.Text));
             if (code != "zh") Shot(PickPanel, $"picker-{code}.png");
             PickPopup.IsOpen = false;
+            ShowUpdate(new Release(new Version(9, 0, 0), "", "", 66_444_829, ""));
+            UpdatePopup.IsOpen = true;
+            await Task.Delay(300);
+            Check($"{code}：有新版本时显示更新按钮", BtnUpdate.IsVisible && UpdateText.Text.Contains("9.0.0"));
+            Shot((FrameworkElement)Content, $"window-update-{code}.png");
+            Shot(UpdatePanel, $"update-{code}.png");
+            UpdatePopup.IsOpen = false;
+            ShowUpdate(null);
             FillLanguages();
             LangPopup.IsOpen = true;
             await Task.Delay(400);
@@ -356,6 +364,15 @@ public partial class MainWindow
             Check($"{code}：设备的身份标识不随语言变", prefs.SequenceEqual(_devices.Select(d => d.PrefKey).OrderBy(k => k, StringComparer.Ordinal)));
         }
         Check("所有文字都有译文" + string.Join(" | ", Lang.Missing.Keys), Lang.Missing.IsEmpty);
+
+        string Reply(string tag, string url = "https://github.com/Qikasang/usb-checker/releases/download/v9.0.0/UsbChecker-Windows.zip", string digest = "sha256:d59520c0f2b879f258f77f1bc9284469df77f06a84183119de7e835bbf4b8949") =>
+            $$"""{"tag_name":"{{tag}}","assets":[{"name":"UsbChecker-Mac.zip"},{"name":"UsbChecker-Windows.zip","size":66444829,"digest":"{{digest}}","browser_download_url":"{{url}}"}]}""";
+        static bool Refused(string json) { try { Updater.Parse(json, new Version(0, 10, 0)); return false; } catch (InvalidDataException) { return true; } }
+        var ten = new Version(0, 10, 0);
+        Check("更新：0.10.1 和 0.11.0 比 0.10.0 新", Updater.Parse(Reply("v0.10.1"), ten) != null && Updater.Parse(Reply("v0.11.0"), ten)?.Size == 66444829);
+        Check("更新：0.9.0 和 0.10.0 不算新版本", Updater.Parse(Reply("v0.9.0"), ten) == null && Updater.Parse(Reply("v0.10.0"), ten) == null);
+        Check("更新：不接受别处的下载地址", Refused(Reply("v9.0.0", "https://example.com/UsbChecker-Windows.zip")));
+        Check("更新：没有校验值就不下载", Refused(Reply("v9.0.0", digest: "")) && Refused("{}") && Refused("<html>"));
 
         // 真机应答，按十六进制原样保存
         static byte[] Frame(string hex, int length) { var b = new byte[length]; Convert.FromHexString(hex).CopyTo(b, 0); return b; }
