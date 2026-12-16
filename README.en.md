@@ -56,9 +56,9 @@ The macOS version is new and has not been tested much. Please open an issue if s
 
 **Choosing which devices to show**: on Windows, click the gear in the sidebar, or right-click a device to hide it. On macOS, choose them under "Customize" in the main window.
 
-**Low battery alert** (Windows): set the level under "Customize". The default is 20%. A device at or below it turns red and you get one notification. You are notified again only after the device has been charged. This works only for devices whose battery level can be read.
+**Low battery alert**: set the level under "Customize". The default is 20%. A device at or below it turns red and you get one notification. You are notified again only after the device has been charged. This works only for devices whose battery level can be read.
 
-**Changing the order** (Windows): drag a device up or down in the main window or the sidebar. Both share the same order. The main window shows where each device is plugged in, so a device can only move within its own hub. Unlock the sidebar before dragging there. "Customize" has a button to reset the order.
+**Changing the order**: drag a device up or down in the main window or the sidebar. Both share the same order. The main window shows where each device is plugged in, so a device can only move within its own hub. Unlock the sidebar before dragging there. "Customize" has a button to reset the order.
 
 **Starting with Windows**: click "Customize" in the main window and turn on "Start with Windows, sidebar only" ("Open at login" on a Mac). It is off by default, and it keeps working after you update.
 
