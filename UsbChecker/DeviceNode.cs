@@ -159,6 +159,8 @@ public sealed class DeviceNode : INotifyPropertyChanged
     public bool HasBattery => _battery.Length > 0;
 
     int? _level;
+    /// <summary>电量要主动去问的设备（罗技、迈从、Compx）。蓝牙的电量由 Windows 提供，不算。</summary>
+    internal bool CanReadBattery;
     internal int? BatteryLevel { get => _level; set { if (_level != value) { _level = value; On(nameof(BatteryFill)); On(nameof(HasBatteryLevel)); } } }
     public bool HasBatteryLevel => _level != null;
     /// <summary>电池图形里填充条的宽度（满格 17）。</summary>

@@ -36,10 +36,12 @@ public partial class MainWindow : Window
     readonly SidebarWindow _sidebar;
     readonly System.Windows.Forms.NotifyIcon _tray;
     readonly DispatcherTimer _batteryTimer;
-    readonly Dictionary<string, LogiReading> _logi = new(StringComparer.OrdinalIgnoreCase);
+    readonly Dictionary<string, BatteryReading> _batteries = new(StringComparer.OrdinalIgnoreCase);
     List<DeviceNode> _devices = new();
-    bool _readingLogi;
-    DateTime _lastLogiRead;
+    bool _readingBatteries;
+    DateTime _lastBatteryRead;
+    static readonly TimeSpan FirstWakeWait = TimeSpan.FromSeconds(3);
+    TimeSpan _wakeWait = FirstWakeWait;
 
     public MainWindow()
     {
@@ -63,7 +65,7 @@ public partial class MainWindow : Window
         _batteryTimer.Tick += async (_, _) =>
         {
             UpdateBluetooth();
-            if (DateTime.UtcNow - _lastLogiRead > TimeSpan.FromMinutes(2)) await ReadLogiAsync();
+            if (DateTime.UtcNow - _lastBatteryRead > TimeSpan.FromMinutes(2)) await ReadBatteriesAsync();
         };
     }
 
@@ -273,38 +275,46 @@ public partial class MainWindow : Window
         UpdateShown();
     }
 
-    void ApplyLogi()
+    void ApplyBatteries()
     {
         foreach (var d in _devices)
         {
-            var mine = _logi.Values.Where(r => r.OwnerKey.Equals(d.Key, StringComparison.OrdinalIgnoreCase)).OrderBy(r => r.Index).ToList();
+            var mine = _batteries.Values.Where(r => r.OwnerKey.Equals(d.Key, StringComparison.OrdinalIgnoreCase)).OrderBy(r => r.Index).ToList();
             if (mine.Count == 0) continue;
-            d.LinkedName = string.Join(" + ", mine.Select(r => r.Name));
+            d.CanReadBattery = true;
+            if (mine.Any(r => r.Name != null)) d.LinkedName = string.Join(" + ", mine.Select(r => r.Name));
             // 一个接收器配了多个设备时，显示在线设备里电量最低的
             var r = mine.Where(r => r.Online).OrderBy(r => r.Percent ?? 101).FirstOrDefault() ?? mine[0];
-            SetBattery(d, r.Online, r.Percent, r.Charging, r.Approximate);
+            if (r.Name != null || r.Percent != null) SetBattery(d, r.Online, r.Percent, r.Charging, r.Approximate);
+            else d.Online = false; // 还没读到过电量：先不显示，等它有输入时再读
         }
     }
 
-    async Task ReadLogiAsync()
+    async Task ReadBatteriesAsync()
     {
-        if (_readingLogi) return;
-        _readingLogi = true;
-        _lastLogiRead = DateTime.UtcNow;
+        if (_readingBatteries) return;
+        _readingBatteries = true;
+        _lastBatteryRead = DateTime.UtcNow;
         try
         {
-            var readings = await Task.Run(() => HidPp.ReadAllAsync());
-            var old = new Dictionary<string, LogiReading>(_logi, StringComparer.OrdinalIgnoreCase);
-            _logi.Clear();
+            var readings = await Task.Run(async () =>
+            {
+                var logi = HidPp.ReadAllAsync();
+                var others = VendorBattery.ReadAllAsync();
+                return (await logi).Concat(await others).ToList();
+            });
+            var old = new Dictionary<string, BatteryReading>(_batteries, StringComparer.OrdinalIgnoreCase);
+            if (readings.Any(r => r.Online && !(old.TryGetValue($"{r.OwnerKey}|{r.Index}", out var last) && last.Online))) _wakeWait = FirstWakeWait;
+            _batteries.Clear();
             foreach (var r in readings)
             {
                 var key = $"{r.OwnerKey}|{r.Index}";
                 // 鼠标放着不动很快就休眠，此时读不到电量：保留上次的名字和读数
-                _logi[key] = !r.Online && old.TryGetValue(key, out var last) ? last with { Online = false, Charging = false } : r;
+                _batteries[key] = !r.Online && old.TryGetValue(key, out var last) ? last with { Online = false, Charging = false } : r;
             }
-            ApplyLogi();
+            ApplyBatteries();
         }
-        finally { _readingLogi = false; }
+        finally { _readingBatteries = false; }
     }
 
     protected override async void OnSourceInitialized(EventArgs e)
@@ -351,8 +361,12 @@ public partial class MainWindow : Window
                 n.Hit(input, kind);
                 n.WindowBytes += bytes;
                 _active.Add(n);
-                // 离线的罗技设备突然有输入，说明刚开机，马上重读电量
-                if (n.LinkedName != null && !n.Online && DateTime.UtcNow - _lastLogiRead > TimeSpan.FromSeconds(3)) _ = ReadLogiAsync();
+                // 没读到电量的设备突然有输入，说明刚开机或刚醒，马上重读；还读不到就越等越久
+                if (n.CanReadBattery && !n.Online && DateTime.UtcNow - _lastBatteryRead > _wakeWait)
+                {
+                    _wakeWait = _wakeWait * 2 < TimeSpan.FromMinutes(2) ? _wakeWait * 2 : TimeSpan.FromMinutes(2);
+                    _ = ReadBatteriesAsync();
+                }
             }
         }
     }
@@ -514,10 +528,10 @@ public partial class MainWindow : Window
             d.ShownChanged = OnShownChanged;
         }
         ApplyVolumes(); // 先用上次读到的容量，免得重新扫描时闪一下
-        ApplyLogi();
+        ApplyBatteries();
         UpdateBluetooth();
         PickList.ItemsSource = _devices.OrderByDescending(d => d.Online).DistinctBy(d => d.PrefKey).ToList();
-        _ = ReadLogiAsync();
+        _ = ReadBatteriesAsync();
 
         _roots.Clear();
         foreach (var r in res.Roots) _roots.Add(r);

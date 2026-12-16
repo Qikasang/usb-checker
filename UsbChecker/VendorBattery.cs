@@ -1,0 +1,140 @@
+using System.IO;
+
+namespace UsbChecker;
+
+/// <summary>
+/// 罗技以外的 2.4G 键鼠电量。各家用私有协议，只对协议已公开的型号发「查询电量」命令，不改任何设置。
+/// 应答核对不上就当没读到，不猜。
+/// 协议参考（均为公开资料，代码自己写）：
+///   迈从 A7 / AX5：github.com/HifumiDaisuki01/MchoseBatteryTray、github.com/aliezzzz/mchose-battery
+///   Compx 键盘接收器：github.com/STANFORDVIBE/kb-battery-tray
+///   Compx 鼠标（ATK、VXE、VGN 等）：github.com/Techxey/atk-mouse-battery
+/// </summary>
+internal static class VendorBattery
+{
+    const int ReplyMs = 600;
+
+    /// <summary>Find：这个 HID 通道归不归它管。Read：读电量，设备休眠或关机时返回 null。</summary>
+    sealed record Protocol(Func<int, int, HidCaps, bool> Find, Func<string, HidCaps, Task<(int Percent, bool Charging)?>> Read);
+
+    static readonly int[] MchoseA7 =
+    {
+        0x1000, 0x1001, 0x1009, 0x100A, 0x100B, 0x100C, 0x1020, 0x1021, // 接收器
+        0x4010, 0x4011, 0x4015, 0x4016, 0x4018, 0x4019, 0x4021, 0x4023, 0x4110, 0x4150, // 插线
+    };
+    static readonly int[] MchoseA5 = { 0xF013, 0xF015, 0xF017, 0xF019, 0xF022, 0xF024, 0xF026 };
+
+    static readonly Protocol[] Protocols =
+    {
+        new((vid, pid, c) => vid is 0x3837 or 0x5253 && MchoseA7.Contains(pid) && c.UsagePage is 0xFF01 or 0xFF0B && c.FeatureLength >= 21, ReadMchoseA7),
+        new((vid, pid, c) => vid == 0x2023 && MchoseA5.Contains(pid) && c.UsagePage == 0xFFFF && c.FeatureLength == 65, ReadMchoseA5),
+        new((vid, pid, c) => vid == 0x3554 && pid == 0xFA09 && c is { UsagePage: 0xFF02, InputLength: 20, OutputLength: 20 }, ReadCompxKeyboard),
+        new((vid, _, c) => vid is 0x373B or 0x3554 && c is { UsagePage: 0xFF02, InputLength: 17, OutputLength: 17 }, ReadCompxMouse),
+    };
+
+    public static async Task<List<BatteryReading>> ReadAllAsync()
+    {
+        var result = new Dictionary<string, BatteryReading>(StringComparer.OrdinalIgnoreCase);
+        foreach (var path in Hid.GetPaths())
+        {
+            if (Id(path, "vid_") is not { } vid || Id(path, "pid_") is not { } pid) continue;
+            if (Hid.GetCaps(path) is not { UsagePage: >= 0xFF00 } caps) continue;
+            if (Protocols.FirstOrDefault(p => p.Find(vid, pid, caps)) is not { } protocol) continue;
+            if (Hid.FindUsbOwner(path) is not { } owner) continue;
+            if (result.TryGetValue(owner, out var known) && known.Online) continue;
+
+            (int Percent, bool Charging)? r = null;
+            try { r = await protocol.Read(path, caps).ConfigureAwait(false); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or OperationCanceledException) { } // 读不到就不显示电量
+            result[owner] = new BatteryReading(owner, 0, null, r != null, r?.Percent, r?.Charging ?? false, false);
+        }
+        return result.Values.ToList();
+    }
+
+    /// <summary>请求和应答除了开头的报文号，每个字节都取反。休眠时应答里没有厂商号。</summary>
+    static async Task<(int, bool)?> ReadMchoseA7(string path, HidCaps caps)
+    {
+        const byte report = 0x11, command = 0x06;
+        var request = new byte[caps.FeatureLength];
+        request.AsSpan(1, 20).Fill(0xFF);
+        request[0] = report;
+        request[1] = command ^ 0xFF;
+        using var h = Hid.Open(path, false);
+        for (int i = 0; i < 3; i++)
+        {
+            if (!Hid.SetFeature(h, request)) return null; // 这个通道不收这种报文
+            await Task.Delay(150).ConfigureAwait(false);
+            var r = new byte[caps.FeatureLength];
+            r[0] = report;
+            if (Hid.GetFeature(h, r) && ParseMchoseA7(r) is { } found) return found;
+        }
+        return null;
+    }
+
+    internal static (int, bool)? ParseMchoseA7(byte[] r)
+    {
+        int At(int i) => r[i] ^ 0xFF;
+        if (r[0] != 0x11 || At(1) != 0x06 || (At(2) | At(3) << 8) is not (0x3837 or 0x5253)) return null;
+        bool linked = (At(10) & 8) != 0;
+        return linked ? Valid(At(11), At(12) == 1) : null;
+    }
+
+    static async Task<(int, bool)?> ReadMchoseA5(string path, HidCaps caps)
+    {
+        var request = new byte[caps.FeatureLength];
+        request[3] = 2; request[4] = 2; request[6] = 0x83;
+        using var h = Hid.Open(path, false);
+        for (int i = 0; i < 3; i++)
+        {
+            if (!Hid.SetFeature(h, request)) return null;
+            await Task.Delay(60).ConfigureAwait(false);
+            var r = new byte[caps.FeatureLength];
+            if (Hid.GetFeature(h, r) && ParseMchoseA5(r) is { } found) return found;
+        }
+        return null;
+    }
+
+    internal static (int, bool)? ParseMchoseA5(byte[] r) => r[6] == 0x83 ? Valid(r[8], r[7] == 1) : null;
+
+    static Task<(int, bool)?> ReadCompxKeyboard(string path, HidCaps caps)
+    {
+        var request = new byte[20];
+        request[0] = 0x13; request[1] = 0x4A; request[19] = 0x5D; // 最后一位是前面的和
+        return Ask(path, request, ParseCompxKeyboard);
+    }
+
+    internal static (int, bool)? ParseCompxKeyboard(byte[] r) =>
+        r[0] == 0x13 && r[1] == 0x4A && (byte)r.Take(19).Sum(b => b) == r[19] ? Valid(r[5], (r[6] & 0x10) != 0) : null;
+
+    static Task<(int, bool)?> ReadCompxMouse(string path, HidCaps caps)
+    {
+        var request = new byte[17];
+        request[0] = 0x08; request[1] = 0x04; request[16] = 0x49; // 所有字节加起来是 0x55
+        return Ask(path, request, ParseCompxMouse);
+    }
+
+    internal static (int, bool)? ParseCompxMouse(byte[] r) =>
+        r[0] == 0x08 && r[1] == 0x04 && (byte)r.Sum(b => b) == 0x55 ? Valid(r[6], r[7] == 1) : null;
+
+    /// <summary>休眠时有的设备回 0%，不能当成没电了。</summary>
+    static (int, bool)? Valid(int percent, bool charging) => percent is > 0 and <= 100 ? (percent, charging) : null;
+
+    /// <summary>发一条查询，在收到的报文里找应答。</summary>
+    static async Task<(int, bool)?> Ask(string path, byte[] request, Func<byte[], (int, bool)?> parse)
+    {
+        using var stream = new FileStream(Hid.Open(path, true), FileAccess.ReadWrite, 0, true);
+        using var timeout = new CancellationTokenSource(ReplyMs);
+        await stream.WriteAsync(request, timeout.Token).ConfigureAwait(false);
+        while (true)
+        {
+            var r = new byte[request.Length];
+            if (await stream.ReadAsync(r, timeout.Token).ConfigureAwait(false) == r.Length && parse(r) is { } found) return found;
+        }
+    }
+
+    static int? Id(string path, string key)
+    {
+        int i = path.IndexOf(key, StringComparison.OrdinalIgnoreCase);
+        return i >= 0 && int.TryParse(path.AsSpan(i + 4, 4), System.Globalization.NumberStyles.HexNumber, null, out int id) ? id : null;
+    }
+}

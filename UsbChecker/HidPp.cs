@@ -5,26 +5,21 @@ using Microsoft.Win32.SafeHandles;
 
 namespace UsbChecker;
 
-/// <summary>一台罗技设备的读数。OwnerKey 是它所在的 USB 设备（接收器或有线设备）的实例 ID。</summary>
-internal sealed record LogiReading(string OwnerKey, int Index, string Name, bool Online, int? Percent, bool Charging, bool Approximate);
+/// <summary>一台设备的电量。OwnerKey 是它所在的 USB 设备（接收器或有线设备）的实例 ID。Name 为空时沿用 USB 设备名。</summary>
+internal sealed record BatteryReading(string OwnerKey, int Index, string? Name, bool Online, int? Percent, bool Charging, bool Approximate);
 
 /// <summary>罗技 HID++ 协议。只发查询命令，不改设备的任何设置。</summary>
 internal static class HidPp
 {
-    const uint GENERIC_READ = 0x80000000;
-    const uint FILE_SHARE_READ = 1;
-    const uint FILE_FLAG_OVERLAPPED = 0x40000000;
-    static readonly Guid HidInterface = new("4d1e55b2-f16f-11cf-88cb-001111000030");
-
-    public static async Task<List<LogiReading>> ReadAllAsync()
+    public static async Task<List<BatteryReading>> ReadAllAsync()
     {
         // 同一个 USB 设备的短报文(7 字节)和长报文(20 字节)通道是两个 HID 集合，按所属 USB 设备归组
         var groups = new Dictionary<string, (string? Short, string? Long)>(StringComparer.OrdinalIgnoreCase);
-        foreach (var path in Cm.GetInterfaces(HidInterface, null))
+        foreach (var path in Hid.GetPaths())
         {
             if (!path.Contains("vid_046d", StringComparison.OrdinalIgnoreCase)) continue;
             if (Hid.GetCaps(path) is not { UsagePage: >= 0xFF00 } caps) continue;
-            var owner = FindUsbOwner(path);
+            var owner = Hid.FindUsbOwner(path);
             if (owner == null) continue;
             groups.TryGetValue(owner, out var g);
             if (caps is { InputLength: 7, OutputLength: 7 }) g.Short = path;
@@ -33,7 +28,7 @@ internal static class HidPp
             groups[owner] = g;
         }
 
-        var result = new List<LogiReading>();
+        var result = new List<BatteryReading>();
         foreach (var (owner, g) in groups)
         {
             if (g.Long == null) continue;
@@ -47,7 +42,7 @@ internal static class HidPp
         return result;
     }
 
-    static async Task ReadOwner(Link link, string owner, List<LogiReading> result)
+    static async Task ReadOwner(Link link, string owner, List<BatteryReading> result)
     {
         // 0xFF = 直接用线连着的设备；1..6 = 接收器上的配对槽位
         if (await link.Call(0xFF, 0, 1, 0, 0, 0x5A) != null)
@@ -62,13 +57,13 @@ internal static class HidPp
             {
                 // 设备关机或休眠时，接收器自己还记得配对设备的名字
                 var name = await link.PairedName(i);
-                if (name != null) reading = new LogiReading(owner, i, name, false, null, false, false);
+                if (name != null) reading = new BatteryReading(owner, i, name, false, null, false, false);
             }
             if (reading != null) result.Add(reading);
         }
     }
 
-    static async Task<LogiReading?> ReadDevice(Link link, string owner, byte dev)
+    static async Task<BatteryReading?> ReadDevice(Link link, string owner, byte dev)
     {
         async Task<byte> Feature(ushort id)
         {
@@ -118,7 +113,7 @@ internal static class HidPp
             approx = true;
             charging = (v[2] & 0x80) != 0;
         }
-        return new LogiReading(owner, dev, name, true, percent, charging, approx);
+        return new BatteryReading(owner, dev, name, true, percent, charging, approx);
     }
 
     /// <summary>单节锂电池放电曲线的粗略估算。</summary>
@@ -130,26 +125,6 @@ internal static class HidPp
             if (mv >= curve[i].mv)
                 return curve[i].pct + (mv - curve[i].mv) * (curve[i - 1].pct - curve[i].pct) / (curve[i - 1].mv - curve[i].mv);
         return 0;
-    }
-
-    static string? FindUsbOwner(string path)
-    {
-        var inst = Cm.GetInterfaceInstanceId(path);
-        if (inst == null || Cm.CM_Locate_DevNodeW(out uint dn, inst, 0) != Cm.CR_SUCCESS) return null;
-        for (int depth = 0; depth < 8; depth++)
-        {
-            var id = Cm.GetDeviceId(dn);
-            if (Cm.IsUsbDevice(id)) return id;
-            if (Cm.CM_Get_Parent(out dn, dn, 0) != Cm.CR_SUCCESS) return null;
-        }
-        return null;
-    }
-
-    static SafeFileHandle? Open(string path, uint access)
-    {
-        var h = Kernel.CreateFileW(path, access, FILE_SHARE_READ | Kernel.FILE_SHARE_WRITE, IntPtr.Zero, Kernel.OPEN_EXISTING, FILE_FLAG_OVERLAPPED, IntPtr.Zero);
-        if (h.IsInvalid) { h.Dispose(); return null; }
-        return h;
     }
 
     sealed class Link : IDisposable
@@ -173,8 +148,7 @@ internal static class HidPp
 
         static FileStream OpenStream(string path)
         {
-            var h = Open(path, GENERIC_READ | Kernel.GENERIC_WRITE) ?? throw new IOException("Cannot open the Logitech HID++ channel");
-            return new FileStream(h, FileAccess.ReadWrite, 0, true);
+            return new FileStream(Hid.Open(path, true), FileAccess.ReadWrite, 0, true);
         }
 
         async Task Pump(FileStream s, int size)

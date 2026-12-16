@@ -165,20 +165,57 @@ internal static class Kernel
 }
 
 /// <summary>HID 设备的用途和报文长度。</summary>
+internal readonly record struct HidCaps(ushort UsagePage, int InputLength, int OutputLength, int FeatureLength);
+
 internal static class Hid
 {
     [DllImport("hid.dll")] static extern bool HidD_GetPreparsedData(SafeFileHandle h, out IntPtr data);
     [DllImport("hid.dll")] static extern bool HidD_FreePreparsedData(IntPtr data);
     [DllImport("hid.dll")] static extern int HidP_GetCaps(IntPtr data, [Out] ushort[] caps);
 
-    public static (ushort UsagePage, int InputLength, int OutputLength)? GetCaps(string path)
+    [DllImport("hid.dll")] static extern bool HidD_SetFeature(SafeFileHandle h, byte[] report, int length);
+    [DllImport("hid.dll")] static extern bool HidD_GetFeature(SafeFileHandle h, byte[] report, int length);
+
+    const uint GENERIC_READ = 0x80000000;
+    const uint FILE_SHARE_READ = 1;
+    const uint FILE_FLAG_OVERLAPPED = 0x40000000;
+    static readonly Guid Interface = new("4d1e55b2-f16f-11cf-88cb-001111000030");
+
+    public static IEnumerable<string> GetPaths() => Cm.GetInterfaces(Interface, null);
+
+    public static HidCaps? GetCaps(string path)
     {
         using var h = Kernel.OpenForQuery(path);
         if (h.IsInvalid || !HidD_GetPreparsedData(h, out var data)) return null;
-        var caps = new ushort[32]; // HIDP_CAPS：Usage、UsagePage、InputReportByteLength、OutputReportByteLength……
+        var caps = new ushort[32]; // HIDP_CAPS：Usage、UsagePage、三种报文的 ReportByteLength……
         int status = HidP_GetCaps(data, caps);
         HidD_FreePreparsedData(data);
-        return status == 0x00110000 ? (caps[1], caps[2], caps[3]) : null; // HIDP_STATUS_SUCCESS
+        return status == 0x00110000 ? new(caps[1], caps[2], caps[3], caps[4]) : null; // HIDP_STATUS_SUCCESS
+    }
+
+    public static SafeFileHandle Open(string path, bool overlapped)
+    {
+        var h = Kernel.CreateFileW(path, GENERIC_READ | Kernel.GENERIC_WRITE, FILE_SHARE_READ | Kernel.FILE_SHARE_WRITE, IntPtr.Zero, Kernel.OPEN_EXISTING, overlapped ? FILE_FLAG_OVERLAPPED : 0, IntPtr.Zero);
+        if (!h.IsInvalid) return h;
+        h.Dispose();
+        throw new System.IO.IOException("Cannot open the HID channel");
+    }
+
+    public static bool SetFeature(SafeFileHandle h, byte[] report) => HidD_SetFeature(h, report, report.Length);
+    public static bool GetFeature(SafeFileHandle h, byte[] report) => HidD_GetFeature(h, report, report.Length);
+
+    /// <summary>HID 通道所在的 USB 设备的实例 ID。</summary>
+    public static string? FindUsbOwner(string path)
+    {
+        var inst = Cm.GetInterfaceInstanceId(path);
+        if (inst == null || Cm.CM_Locate_DevNodeW(out uint dn, inst, 0) != Cm.CR_SUCCESS) return null;
+        for (int depth = 0; depth < 8; depth++)
+        {
+            var id = Cm.GetDeviceId(dn);
+            if (Cm.IsUsbDevice(id)) return id;
+            if (Cm.CM_Get_Parent(out dn, dn, 0) != Cm.CR_SUCCESS) return null;
+        }
+        return null;
     }
 }
 

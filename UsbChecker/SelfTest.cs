@@ -195,7 +195,7 @@ public partial class MainWindow
         Shot(side, "sidebar-none.png");
         opt.ShowRate = opt.ShowBattery = opt.ShowGlow = opt.ShowStorage = true;
         sample.RateText = keepRate;
-        ApplyLogi();
+        ApplyBatteries();
         _rateTimer.Start();
 
         sample.CustomName = "改名测试";
@@ -308,7 +308,19 @@ public partial class MainWindow
             Check($"{code}：设备的身份标识不随语言变", prefs.SequenceEqual(_devices.Select(d => d.PrefKey).OrderBy(k => k, StringComparer.Ordinal)));
         }
         Check("所有文字都有译文" + string.Join(" | ", Lang.Missing.Keys), Lang.Missing.IsEmpty);
-        foreach (var r in _logi.Values) t.AppendLine(r.ToString());
+
+        // 真机应答，按十六进制原样保存
+        static byte[] Frame(string hex, int length) { var b = new byte[length]; Convert.FromHexString(hex).CopyTo(b, 0); return b; }
+        var a7 = Frame("11F9C8C7EEBFE1FAFCFFF6B5FFB4FF", 65);
+        Check("迈从 A7X Ultra 电量：74%", VendorBattery.ParseMchoseA7(a7) == (74, false));
+        a7[2] = a7[3] = 0xFF;
+        Check("迈从 A7X Ultra 休眠时不显示电量", VendorBattery.ParseMchoseA7(a7) == null);
+        Check("迈从 AX5 休眠时回 0%，不当成没电", VendorBattery.ParseMchoseA5(Frame("00A00002020083", 65)) == null);
+        Check("Compx 键盘电量：100%", VendorBattery.ParseCompxKeyboard(Frame("134A0100026401000000000000000000000000C5", 20)) == (100, false));
+        Check("Compx 键盘应答校验不对就不用", VendorBattery.ParseCompxKeyboard(Frame("134A0100026301000000000000000000000000C5", 20)) == null);
+        // 下面这条来自公开资料，不是真机
+        Check("Compx 鼠标电量：35%", VendorBattery.ParseCompxMouse(Frame("0804000000022300 0E94000000000000 82".Replace(" ", ""), 17)) == (35, false));
+        foreach (var r in _batteries.Values) t.AppendLine(r.ToString());
         File.WriteAllText(Path.Combine(dir, "selftest.txt"), t.ToString());
         Close();
     }

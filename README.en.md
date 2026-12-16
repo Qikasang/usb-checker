@@ -36,6 +36,7 @@ The app has no code-signing certificate, so your system will warn you the first 
 | English, Chinese and Japanese interface | ✓ | ✓ |
 | Give devices your own names | ✓ | ✓ |
 | Battery level of Logitech wireless devices | ✓ | ✓ |
+| Battery level of some 2.4 GHz mice and keyboards from MCHOSE, ATK, VXE, VGN and others | ✓ | Not yet |
 | Battery level of Bluetooth devices | ✓ | Apple keyboards and mice only |
 | Live polling rate (Hz) while a mouse or controller is moving | ✓ | Not yet |
 | Polling rate test: average, peak, steadiness | ✓ | Not yet |
@@ -56,14 +57,14 @@ The macOS version is new and has not been tested much. Please open an issue if s
 
 ## Privacy
 
-The app does not connect to the internet. Turning on "Start with Windows" adds one entry to your Windows startup apps, and turning it off removes it. It only counts how many inputs each device sends. It does not read or record which keys you press. Logitech battery levels come from read-only queries that do not change device settings.
+The app does not connect to the internet. Turning on "Start with Windows" adds one entry to your Windows startup apps, and turning it off removes it. It only counts how many inputs each device sends. It does not read or record which keys you press. Battery levels of 2.4 GHz devices come from read-only queries that do not change device settings.
 
 ## Known limits
 
 - Live traffic is an estimate based on the data of keyboards, mice, USB drives and audio devices, without USB protocol overhead. Cameras, network adapters and Bluetooth cannot be measured.
 - While the app is in the background, Windows 11 limits high polling rate mice, so the polling rate reads "≥125 Hz" and inputs per second stay at about 125. Keep the main window in front to see the exact rate or run the test.
 - The polling interval is the theoretical minimum latency, not a measured one.
-- Apart from Logitech, 2.4 GHz receivers use private protocols, so their battery level cannot be read.
+- Every brand uses its own battery protocol for 2.4 GHz receivers. Supported so far: Logitech, the MCHOSE A7 and A5/AX5 series, the Compx keyboard receiver used by MCHOSE and others (3554:FA09), and ATK, VXE and VGN mice with a Compx chip. Confirmed on real hardware: Logitech G502 X, MCHOSE A7X Ultra and the Compx keyboard receiver. The rest follow public documentation. A sleeping device cannot be read, so its last level is shown.
 - SD cards are shown only in a USB card reader. Some built-in laptop readers do not use USB and will not appear.
 
 ## Build it yourself
