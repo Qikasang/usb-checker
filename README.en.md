@@ -6,6 +6,8 @@
 
 ![USB Checker](docs/main-en.png)
 
+<img src="docs/sidebar-en.png" alt="Sidebar" width="260">
+
 See what is plugged into each USB port, live. Move the mouse or press a key and the icon of that device lights up. Runs on Windows and macOS. The interface is available in English, Chinese and Japanese.
 
 ## Download
@@ -64,8 +66,6 @@ The macOS version is new and has not been tested much. Please open an issue if s
 **Changing the language**: click the globe button at the top right of the main window. By default the app follows your system language.
 
 **Renaming a device**: select it in the main window and type in the "Custom name" box on the right. The change applies immediately, and clearing the box restores the original name. Two devices of exactly the same model share one name.
-
-<img src="docs/sidebar-en.png" alt="Sidebar" width="260">
 
 ## Privacy
 
