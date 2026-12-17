@@ -200,6 +200,10 @@ enum SelfTest {
             && V.parseLogitechHeadset(frame("11FF080A000001"), g733) == nil)
         check("罗技新接收器：报文格式", Array(V.centurionFrame([0x50, 0x23], [0, 1, 0, 3], exact: true)[0..<8]) == [0x50, 0x23, 5, 0, 0, 1, 0, 3]
             && V.centurionPayload(frame("5023050002110005"), [0x50, 0x23]) == [2, 0x11, 0, 5] && V.parseCenturionBattery([85, 0, 1]) == level(85, true))
+        check("华硕键盘：Falchion 看第 11 位，Azoth 看第 6 位", V.parseAsusKeyboard(frame("00120100000008000001005A"), 11) == level(90, true)
+            && V.parseAsusKeyboard(frame("00120100000040"), 6) == level(64, false))
+        check("飞智：带不带报文号都认", V.parseFlydigi(frame("5AA501000000000000000003"), 20) == level(60, false)
+            && V.parseFlydigi(frame("035AA501000000000000000013"), 10) == level(30, true) && V.parseFlydigi(frame("5AA502000000000000000003"), 20) == nil)
         check("HyperX Cloud Flight：4200 mV 在充电", V.parseCloudFlight(frame("21FF051068")) == level(nil, true) && (V.parseCloudFlight(frame("21FF050F3C"))?.percent ?? 0) > 0)
         print("这台电脑上能读电量的 USB 设备：\(V.readAll().count) 个")
     }

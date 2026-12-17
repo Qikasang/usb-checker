@@ -86,7 +86,7 @@ Windows 版只为了更新联网：每天向 GitHub 查询一次最新版本号�
 - 实时流量按键盘鼠标、U 盘和移动硬盘、声卡的数据量计算，是估算值，不含 USB 协议开销。摄像头、网卡、蓝牙的流量测不到。
 - 软件不在最前面时，Windows 11 会限制高回报率鼠标的上报，这时回报率显示为「≥125 Hz」，「次/秒」最多约 125。看准确的数字或测回报率时要让主窗口留在最前面。
 - 显示的轮询间隔是理论最低延迟，不是实测延迟。
-- 2.4G 接收器的电量协议各家不同，目前支持罗技、雷蛇的大部分无线键鼠、赛睿 Aerox 和 Prime 无线鼠标与 Arctis 无线耳机、HyperX Cloud II / Cloud Alpha / Cloud Alpha 2 / Cloud III S 无线耳机和 Cloud Flight、华硕 ROG / TUF 无线鼠标（含 Omni 接收器）和 ROG Delta II、Pelta、Cetra Speed Nova 耳机、罗技 G533 / G535 / G633 / G635 / G733 / G933 / G935 / G PRO 系列 / G522 耳机和新一代接收器、海盗船 Void 无线耳机、Glorious 无线鼠标、迈从 A7 和 A5/AX5 系列、迈从等品牌用的 Compx 键盘接收器（3554:FA09），以及用 Compx 芯片的 ATK、VXE、VGN 鼠标。其中在 Windows 真机上确认过的只有罗技 G502 X、迈从 A7X Ultra 和 Compx 键盘接收器，其他型号按公开资料编写，Mac 上还没有用真机确认过。读不到的话欢迎提 Issue。设备休眠时读不到，会显示上次的电量。
+- 2.4G 接收器的电量协议各家不同，目前支持罗技、雷蛇的大部分无线键鼠、赛睿 Aerox 和 Prime 无线鼠标与 Arctis 无线耳机、HyperX Cloud II / Cloud Alpha / Cloud Alpha 2 / Cloud III S 无线耳机和 Cloud Flight、华硕 ROG / TUF 无线鼠标（含 Omni 接收器）和 ROG Delta II、Pelta、Cetra Speed Nova 耳机、华硕 ROG Azoth / Falchion / Claymore II / Strix Scope 无线键盘、飞智 Vader 4/5 和 Apex 4/5/6 手柄、罗技 G533 / G535 / G633 / G635 / G733 / G933 / G935 / G PRO 系列 / G522 耳机和新一代接收器、海盗船 Void 无线耳机、Glorious 无线鼠标、迈从 A7 和 A5/AX5 系列、迈从等品牌用的 Compx 键盘接收器（3554:FA09），以及用 Compx 芯片的 ATK、VXE、VGN 鼠标。其中在 Windows 真机上确认过的只有罗技 G502 X、迈从 A7X Ultra 和 Compx 键盘接收器，其他型号按公开资料编写，Mac 上还没有用真机确认过。读不到的话欢迎提 Issue。设备休眠时读不到，会显示上次的电量。
 - 硬盘传输是按同一时间的读写速度对应的估算。系统不提供哪个文件从哪里来，所以几块盘同时在写时，分不出哪块写到哪块。在同一块盘里拷文件不会自动弹出。
 - SD 卡要插在 USB 读卡器上才能显示。有些笔记本的内置读卡器不走 USB，不会出现。
 

@@ -37,23 +37,39 @@ internal static partial class VendorBattery
         new((vid, _, c) => vid is 0x373B or 0x3554 && c is { UsagePage: 0xFF02, InputLength: 17, OutputLength: 17 }, ReadCompxMouse),
     };
 
+    static readonly Protocol[] AllProtocols = Protocols.Concat(Brands).Concat(More).ToArray();
+
+    /// <summary>有协议的厂商号。加新厂商时要同步加到这里。</summary>
+    internal static readonly HashSet<int> KnownVendors = new()
+    {
+        0x3837, 0x5253, 0x2023, 0x3554, 0x373B, 0x1532, 0x258A, 0x1038, 0x1B1C, 0x03F0, 0x0951, 0x054C, 0x0B05, 0x046D, 0x37D7,
+    };
+
     public static async Task<List<BatteryReading>> ReadAllAsync()
     {
-        var result = new Dictionary<string, BatteryReading>(StringComparer.OrdinalIgnoreCase);
+        // 先找出要问的通道，按所属 USB 设备分组。不同设备同时问，休眠的设备要等到超时，不拖慢别的
+        var candidates = new List<(string Owner, string Path, HidCaps Caps, Protocol Protocol)>();
         foreach (var path in Hid.GetPaths())
         {
             if (Id(path, "vid_") is not { } vid || Id(path, "pid_") is not { } pid) continue;
+            if (!KnownVendors.Contains(vid)) continue; // 不用为每个通道都去查能力
             if (Hid.GetCaps(path) is not { } caps) continue;
-            if (Protocols.Concat(Brands).Concat(More).FirstOrDefault(p => p.Find(vid, pid, caps)) is not { } protocol) continue;
+            if (AllProtocols.FirstOrDefault(p => p.Find(vid, pid, caps)) is not { } protocol) continue;
             if (Hid.FindUsbOwner(path) is not { } owner) continue;
-            if (result.TryGetValue(owner, out var known) && known.Online) continue;
-
-            Level? r = null;
-            try { r = await protocol.Read(path, caps).ConfigureAwait(false); }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or OperationCanceledException) { } // 读不到就不显示电量
-            result[owner] = new BatteryReading(owner, 0, null, r != null, r?.Percent, r?.Charging ?? false, r?.Approximate ?? false, r?.Parts);
+            candidates.Add((owner, path, caps, protocol));
         }
-        return result.Values.ToList();
+        var readings = await Task.WhenAll(candidates.GroupBy(c => c.Owner, StringComparer.OrdinalIgnoreCase).Select(async group =>
+        {
+            Level? r = null;
+            foreach (var c in group) // 同一个设备的几个通道一个个问，问到就停
+            {
+                try { r = await c.Protocol.Read(c.Path, c.Caps).ConfigureAwait(false); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or OperationCanceledException) { } // 读不到就不显示电量
+                if (r != null) break;
+            }
+            return new BatteryReading(group.Key, 0, null, r != null, r?.Percent, r?.Charging ?? false, r?.Approximate ?? false, r?.Parts);
+        })).ConfigureAwait(false);
+        return readings.ToList();
     }
 
     /// <summary>请求和应答除了开头的报文号，每个字节都取反。休眠时应答里没有厂商号。</summary>

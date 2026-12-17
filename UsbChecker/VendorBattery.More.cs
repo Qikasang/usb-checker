@@ -6,6 +6,7 @@ namespace UsbChecker;
 /// 华硕 ROG / TUF 鼠标和耳机、罗技耳机、罗技新一代接收器、HyperX 更多耳机。命令和应答格式来自公开资料，代码自己写：
 ///   华硕：github.com/seerge/g-helper（Peripherals 目录）
 ///   罗技耳机、HyperX：github.com/Sapd/HeadsetControl
+///   飞智手柄：SDL 的 src/joystick/hidapi/SDL_hidapi_flydigi.c
 /// 报文都带开头的报文号，没有报文号的设备那一位是 0。
 /// </summary>
 internal static partial class VendorBattery
@@ -13,12 +14,15 @@ internal static partial class VendorBattery
     static readonly Protocol[] More =
     {
         new((vid, pid, c) => vid == 0x0B05 && AsusMouse(pid) != null && c is { UsagePage: >= 0xFF00, OutputLength: >= 64 }, ReadAsusMouse),
+        new((vid, pid, c) => vid == 0x0B05 && AsusKeyboard(pid) != null && c is { UsagePage: >= 0xFF00, OutputLength: >= 64 }, ReadAsusKeyboard),
         new((vid, pid, c) => vid == 0x0B05 && pid is 0x1AFA or 0x1D41 or 0x1B84 or 0x1AD3 && c is { UsagePage: 0xFF00, OutputLength: >= 64 }, ReadAsusHeadset),
 
         new((vid, pid, c) => vid == 0x046D && LogitechHeadset(pid) != null && c.OutputLength >= 20 && c.UsagePage is 0x0C or >= 0xFF00, ReadLogitechHeadset),
         // G PRO X 2 / X 3 耳机、G522，以及以后用同一种接收器的罗技设备（报文 64 字节，在 0xFFA0 上）
         new((vid, _, c) => vid == 0x046D && c is { UsagePage: 0xFFA0, OutputLength: >= 64, InputLength: >= 64 }, ReadCenturion),
 
+        // 飞智新款手柄（Vader 4/5、Apex 4/5/6 的接收器和插线）
+        new((vid, pid, c) => vid == 0x37D7 && pid is 0x2401 or 0x2501 or 0x2502 && c is { UsagePage: >= 0xFF00, OutputLength: >= 6 }, ReadFlydigi),
         new((vid, pid, c) => vid == 0x03F0 && pid == 0x08BE && c is { UsagePage: 0xFF13, OutputLength: >= 64 }, ReadCloudAlpha2),
         new((vid, pid, c) => vid == 0x0951 && pid is 0x16C4 or 0x1723 && c is { UsagePage: >= 0xFF00, OutputLength: >= 20 }, ReadCloudFlight),
     };
@@ -36,6 +40,22 @@ internal static partial class VendorBattery
             or 0x1ACE or 0x1AD0 => (5, 1), // 最后两个是 Omni 接收器（Harpe Ace、Keris II Ace 等都用它）
         _ => null,
     };
+
+    /// <summary>带电池的华硕键盘：电量在第几位、报文号。null = 不认识或不带电池。Falchion 第 6 位是 0 到 10 格，第 11 位才是百分比。</summary>
+    internal static (int At, byte Report)? AsusKeyboard(int pid) => pid switch
+    {
+        0x193C or 0x193E or 0x1B04 => (11, 0),                                        // Falchion、Falchion RX
+        0x1A83 or 0x1A85 or 0x1B3F or 0x1CEF or 0x1C24 or 0x1C25 or 0x196B or 0x1AAE or 0x1B78 or 0x1A07 => (6, 0), // Azoth、Claymore II、Strix Scope II 96 / RX TKL 无线
+        _ => null,
+    };
+
+    static Task<Level?> ReadAsusKeyboard(string path, HidCaps caps)
+    {
+        var (at, report) = AsusKeyboard(Id(path, "pid_") ?? 0)!.Value;
+        return Talk(path, caps, (new byte[] { report, 0x12, 0x01 }, r => ParseAsusKeyboard(r, at)));
+    }
+
+    internal static Level? ParseAsusKeyboard(byte[] r, int at) => r[1] == 0x12 && r[2] == 0x01 && r[at] <= 100 ? Valid(r[at], r[9] == 1) : null;
 
     static Task<Level?> ReadAsusMouse(string path, HidCaps caps)
     {
@@ -234,6 +254,25 @@ internal static partial class VendorBattery
         double v = mv;
         double p = 0.00000002547505 * Math.Pow(v, 4) - 0.0003900299 * Math.Pow(v, 3) + 2.238321 * v * v - 5706.256 * v + 5452299.0;
         return Valid((int)Math.Clamp(Math.Round(p), 1, 100), false) is { } l ? l with { Approximate = true } : null;
+    }
+
+    // ---- 飞智 ----
+
+    static Task<Level?> ReadFlydigi(string path, HidCaps caps)
+    {
+        int pid = Id(path, "pid_") ?? 0;
+        // Vader 5、Apex 6 的命令不带报文号，其他型号用 3 号报文
+        byte report = pid is 0x2401 or 0x2502 ? (byte)0 : (byte)3;
+        return Talk(path, caps, (new byte[] { report, 0x5A, 0xA5, 0x01, 0x02, 0x00 }, r => ParseFlydigi(r, pid == 0x2502 ? 10 : 20)));
+    }
+
+    /// <summary>应答 5A A5 01 …，第 11 位高 4 位是状态（0 用电池、1 充电、2 充满），低 4 位是格数。前面可能多一位报文号。</summary>
+    internal static Level? ParseFlydigi(byte[] r, int step)
+    {
+        int o = r[0] == 0x5A ? 0 : 1;
+        if (r.Length < o + 12 || r[o] != 0x5A || r[o + 1] != 0xA5 || r[o + 2] != 0x01) return null;
+        int status = r[o + 11] >> 4, level = r[o + 11] & 0x0F;
+        return status switch { 0 or 1 => Valid(Math.Min(100, level * step), status == 1), 2 => new(100, true), _ => null };
     }
 
     /// <summary>一直开着的 HID 通道，可以连着问好几条。</summary>

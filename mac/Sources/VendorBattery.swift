@@ -294,6 +294,14 @@ enum VendorBattery {
 
     private static let moreModels: [Model] = [
         Model(vendor: 0x0B05, products: Set(asusMice.keys)) { channel, product in readAsusMouse(channel, product) },
+        Model(vendor: 0x0B05, products: Set(asusKeyboards.keys)) { channel, product in
+            let at = asusKeyboards[product]!
+            return channel.ask(pad([0, 0x12, 0x01], 65)) { parseAsusKeyboard($0, at) }
+        },
+        // 飞智：Vader 5、Apex 6 的命令不带报文号，其他型号用 3 号报文
+        Model(vendor: 0x37D7, products: [0x2401, 0x2501, 0x2502]) { channel, product in
+            channel.ask([product == 0x2501 ? 3 : 0, 0x5A, 0xA5, 0x01, 0x02, 0x00]) { parseFlydigi($0, product == 0x2502 ? 10 : 20) }
+        },
         Model(vendor: 0x0B05, products: [0x1AFA, 0x1D41, 0x1B84, 0x1AD3], usagePage: 0xFF00) { channel, product in readAsusHeadset(channel, buds: product == 0x1AD3) },
         Model(vendor: 0x046D, products: Set(logitechHeadsets.keys)) { channel, product in readLogitechHeadset(channel, logitechHeadsets[product]!) },
         Model(vendor: 0x046D, products: [], usagePage: 0xFFA0) { channel, product in readCenturion(channel, product) },
@@ -311,6 +319,30 @@ enum VendorBattery {
                     0x1ACE, 0x1AD0] { result[pid] = (5, 1) } // 最后两个是 Omni 接收器
         return result
     }()
+
+    /// 带电池的华硕键盘 → 电量在第几位。Falchion 第 6 位是 0 到 10 格，第 11 位才是百分比
+    static let asusKeyboards: [Int: Int] = {
+        var result: [Int: Int] = [:]
+        for pid in [0x193C, 0x193E, 0x1B04] { result[pid] = 11 }
+        for pid in [0x1A83, 0x1A85, 0x1B3F, 0x1CEF, 0x1C24, 0x1C25, 0x196B, 0x1AAE, 0x1B78, 0x1A07] { result[pid] = 6 }
+        return result
+    }()
+
+    static func parseAsusKeyboard(_ r: Report, _ at: Int) -> Level? {
+        r[1] == 0x12 && r[2] == 0x01 && r[at] <= 100 ? valid(Int(r[at]), r[9] == 1) : nil
+    }
+
+    /// 应答 5A A5 01 …，第 11 位高 4 位是状态（0 用电池、1 充电、2 充满），低 4 位是格数。前面可能多一位报文号
+    static func parseFlydigi(_ r: Report, _ step: Int) -> Level? {
+        let o = r[0] == 0x5A ? 0 : 1
+        guard r.count >= o + 12, r[o] == 0x5A, r[o + 1] == 0xA5, r[o + 2] == 0x01 else { return nil }
+        let level = Int(r[o + 11] & 0x0F)
+        switch r[o + 11] >> 4 {
+        case 0, 1: return valid(min(100, level * step), r[o + 11] >> 4 == 1)
+        case 2: return Level(percent: 100, charging: true)
+        default: return nil
+        }
+    }
 
     private static func readAsusMouse(_ channel: Channel, _ product: Int) -> Level? {
         guard let (at, scale) = asusMice[product] else { return nil }

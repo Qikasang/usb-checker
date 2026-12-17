@@ -30,18 +30,19 @@ internal static class HidPp
             groups[owner] = g;
         }
 
-        var result = new List<BatteryReading>();
-        foreach (var (owner, g) in groups)
+        // 几个接收器同时问：一个接收器要问 6 个槽位，没配对的槽位要等超时
+        var perOwner = await Task.WhenAll(groups.Where(p => p.Value.Long != null).Select(async p =>
         {
-            if (g.Long == null) continue;
+            var found = new List<BatteryReading>();
             try
             {
-                using var link = new Link(g.Short, g.Long);
-                await ReadOwner(link, owner, result);
+                using var link = new Link(p.Value.Short, p.Value.Long!);
+                await ReadOwner(link, p.Key, found).ConfigureAwait(false);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or OperationCanceledException) { } // 读不到就不显示电量
-        }
-        return result;
+            return found;
+        })).ConfigureAwait(false);
+        return perOwner.SelectMany(r => r).ToList();
     }
 
     static async Task ReadOwner(Link link, string owner, List<BatteryReading> result)
