@@ -199,7 +199,7 @@ enum SelfTest {
         check("罗技 G733：3850 mV 约 60%，在充电；关机时不显示", g733Level?.percent == 60 && g733Level?.charging == true && g733Level?.approximate == true
             && V.parseLogitechHeadset(frame("11FF080A000001"), g733) == nil)
         check("罗技新接收器：报文格式", Array(V.centurionFrame([0x50, 0x23], [0, 1, 0, 3], exact: true)[0..<8]) == [0x50, 0x23, 5, 0, 0, 1, 0, 3]
-            && V.centurionPayload(frame("5023060002110005"), [0x50, 0x23]) == [2, 0x11, 0, 5] && V.parseCenturionBattery([85, 0, 1]) == level(85, true))
+            && V.centurionPayload(frame("5023050002110005"), [0x50, 0x23]) == [2, 0x11, 0, 5] && V.parseCenturionBattery([85, 0, 1]) == level(85, true))
         check("HyperX Cloud Flight：4200 mV 在充电", V.parseCloudFlight(frame("21FF051068")) == level(nil, true) && (V.parseCloudFlight(frame("21FF050F3C"))?.percent ?? 0) > 0)
         print("这台电脑上能读电量的 USB 设备：\(V.readAll().count) 个")
     }

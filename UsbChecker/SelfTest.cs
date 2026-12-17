@@ -513,7 +513,7 @@ public partial class MainWindow
         var x3 = new byte[] { 0x50, 0x23 };
         Check("罗技新接收器：报文格式和 HeadsetControl 一致", Convert.ToHexString(VendorBattery.CenturionFrame(x3, new byte[] { 0, 1, 0, 3 }, true))[..16] == "5023050000010003"
             && VendorBattery.CenturionFrame(new byte[] { 0x51 }, new byte[] { 0, 1 }, false)[1] == 65
-            && VendorBattery.CenturionPayload(Frame("5023060002110005", 64), x3) is [0x02, 0x11, 0x00, 0x05] && VendorBattery.CenturionPayload(Frame("5123060002110005", 64), x3) == null);
+            && VendorBattery.CenturionPayload(Frame("5023050002110005", 64), x3) is [0x02, 0x11, 0x00, 0x05] && VendorBattery.CenturionPayload(Frame("5123050002110005", 64), x3) == null);
         Check("罗技新接收器：电量 85% 在充电", VendorBattery.ParseCenturionBattery(new byte[] { 85, 0, 1 }) == Lv(85, true) && VendorBattery.ParseCenturionBattery(new byte[] { 0xFF }) == null);
         Check("HyperX Cloud Flight：3900 mV 有电量，4200 mV 在充电", VendorBattery.ParseCloudFlight(Frame("21FF050F3C", 20)) is { Percent: > 0, Charging: false }
             && VendorBattery.ParseCloudFlight(Frame("21FF051068", 20)) is { Percent: null, Charging: true });
