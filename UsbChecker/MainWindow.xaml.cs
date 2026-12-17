@@ -334,6 +334,14 @@ public partial class MainWindow : Window
 
     // ---- 电量 ----
 
+    /// <summary>真无线耳机：左右耳和充电盒分开显示，没读到的那项不显示。</summary>
+    internal static string PartsText(int[] parts, bool charging)
+    {
+        string[] labels = { "左 {0}%", "右 {0}%", "盒 {0}%" };
+        var text = string.Join("  ", parts.Select((p, i) => p > 0 ? Lang.T(labels[i], p) : null).Where(t => t != null));
+        return charging ? Lang.T("充电中") + "  " + text : text;
+    }
+
     void SetBattery(DeviceNode n, bool online, int? percent, bool charging, bool approx)
     {
         n.Online = online;
@@ -429,6 +437,7 @@ public partial class MainWindow : Window
             var r = mine.Where(r => r.Online).OrderBy(r => r.Percent ?? 101).FirstOrDefault() ?? mine[0];
             if (r.Name != null || r.Percent != null || r.Charging) SetBattery(d, r.Online, r.Percent, r.Charging, r.Approximate);
             else d.Online = false; // 还没读到过电量：先不显示，等它有输入时再读
+            if (r.Online && r.Parts is { } parts) d.BatteryText = PartsText(parts, r.Charging);
         }
     }
 

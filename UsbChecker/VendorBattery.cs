@@ -9,6 +9,7 @@ namespace UsbChecker;
 ///   迈从 A7 / AX5：github.com/HifumiDaisuki01/MchoseBatteryTray、github.com/aliezzzz/mchose-battery
 ///   Compx 键盘接收器：github.com/STANFORDVIBE/kb-battery-tray
 ///   Compx 鼠标（ATK、VXE、VGN 等）：github.com/Techxey/atk-mouse-battery
+///   其他品牌在 VendorBattery.Brands.cs 和 VendorBattery.More.cs
 /// </summary>
 internal static partial class VendorBattery
 {
@@ -18,7 +19,8 @@ internal static partial class VendorBattery
     sealed record Protocol(Func<int, int, HidCaps, bool> Find, Func<string, HidCaps, Task<Level?>> Read);
 
     /// <summary>Percent 为空 = 正在充电，但设备这时报不出电量。</summary>
-    internal sealed record Level(int? Percent, bool Charging);
+    internal sealed record Level(int? Percent, bool Charging, bool Approximate = false, int[]? Parts = null);
+    // Parts：真无线耳机的左耳、右耳、充电盒电量，0 = 没读到
 
     static readonly int[] MchoseA7 =
     {
@@ -42,14 +44,14 @@ internal static partial class VendorBattery
         {
             if (Id(path, "vid_") is not { } vid || Id(path, "pid_") is not { } pid) continue;
             if (Hid.GetCaps(path) is not { } caps) continue;
-            if (Protocols.Concat(Brands).FirstOrDefault(p => p.Find(vid, pid, caps)) is not { } protocol) continue;
+            if (Protocols.Concat(Brands).Concat(More).FirstOrDefault(p => p.Find(vid, pid, caps)) is not { } protocol) continue;
             if (Hid.FindUsbOwner(path) is not { } owner) continue;
             if (result.TryGetValue(owner, out var known) && known.Online) continue;
 
             Level? r = null;
             try { r = await protocol.Read(path, caps).ConfigureAwait(false); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or OperationCanceledException) { } // 读不到就不显示电量
-            result[owner] = new BatteryReading(owner, 0, null, r != null, r?.Percent, r?.Charging ?? false, false);
+            result[owner] = new BatteryReading(owner, 0, null, r != null, r?.Percent, r?.Charging ?? false, r?.Approximate ?? false, r?.Parts);
         }
         return result.Values.ToList();
     }

@@ -5,8 +5,9 @@ using Microsoft.Win32.SafeHandles;
 
 namespace UsbChecker;
 
-/// <summary>一台设备的电量。OwnerKey 是它所在的 USB 设备（接收器或有线设备）的实例 ID。Name 为空时沿用 USB 设备名。</summary>
-internal sealed record BatteryReading(string OwnerKey, int Index, string? Name, bool Online, int? Percent, bool Charging, bool Approximate);
+/// <summary>一台设备的电量。OwnerKey 是它所在的 USB 设备（接收器或有线设备）的实例 ID。Name 为空时沿用 USB 设备名。
+/// Parts：真无线耳机的左耳、右耳、充电盒电量。</summary>
+internal sealed record BatteryReading(string OwnerKey, int Index, string? Name, bool Online, int? Percent, bool Charging, bool Approximate, int[]? Parts = null);
 
 /// <summary>罗技 HID++ 协议。只发查询命令，不改设备的任何设置。</summary>
 internal static class HidPp
@@ -18,6 +19,7 @@ internal static class HidPp
         foreach (var path in Hid.GetPaths())
         {
             if (!path.Contains("vid_046d", StringComparison.OrdinalIgnoreCase)) continue;
+            if (VendorBattery.LogitechHeadset(PidOf(path)) != null) continue; // 耳机另外读，见 VendorBattery.More.cs
             if (Hid.GetCaps(path) is not { UsagePage: >= 0xFF00 } caps) continue;
             var owner = Hid.FindUsbOwner(path);
             if (owner == null) continue;
@@ -45,11 +47,15 @@ internal static class HidPp
     static async Task ReadOwner(Link link, string owner, List<BatteryReading> result)
     {
         // 0xFF = 直接用线连着的设备；1..6 = 接收器上的配对槽位
+        // 有的新接收器自己也会回答 0xFF，但它身上没有电量，这时还要接着问配对槽位
+        BatteryReading? direct = null;
         if (await link.Call(0xFF, 0, 1, 0, 0, 0x5A) != null)
         {
-            if (await ReadDevice(link, owner, 0xFF) is { } direct) result.Add(direct);
-            return;
+            direct = await ReadDevice(link, owner, 0xFF);
+            // 接收器报不出名字；插线的设备报得出，就不用再一个个槽位去问了（每个要等半秒多）
+            if (direct is { Percent: not null } or { Charging: true } || direct?.Name != Lang.T("罗技设备")) { if (direct != null) result.Add(direct); return; }
         }
+        int before = result.Count;
         for (byte i = 1; i <= 6; i++)
         {
             var reading = await link.Call(i, 0, 1, 0, 0, 0x5A) != null ? await ReadDevice(link, owner, i) : null;
@@ -61,6 +67,13 @@ internal static class HidPp
             }
             if (reading != null) result.Add(reading);
         }
+        if (result.Count == before && direct != null) result.Add(direct);
+    }
+
+    static int PidOf(string path)
+    {
+        int i = path.IndexOf("pid_", StringComparison.OrdinalIgnoreCase);
+        return i >= 0 && int.TryParse(path.AsSpan(i + 4, 4), System.Globalization.NumberStyles.HexNumber, null, out int id) ? id : 0;
     }
 
     static async Task<BatteryReading?> ReadDevice(Link link, string owner, byte dev)

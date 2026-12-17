@@ -54,6 +54,8 @@ enum SelfTest {
         check("只取已连接的蓝牙设备", found.map(\.name) == ["EDIFIER", "Buds", "BT Keyboard"])
         check("蓝牙设备的类型", found.map(\.kind) == [.audio, .audio, .keyboard])
         check("蓝牙电量，左右耳取低的", found.map(\.percent) == [60, 40, nil])
+        check("左右耳分开显示", found[1].parts == [70, 40, nil] && found[0].parts == nil
+            && Battery(percent: 40, parts: found[1].parts).text == T("左 {0}%", 70) + "  " + T("右 {0}%", 40))
         check("蓝牙地址写法不同也能对上", found[2].matches(address: BluetoothDevice.normalize("aa-bb-cc-00-11-44"), name: "x"))
         check("看不懂的内容当作没有设备", BluetoothDevice.parse(Data("oops".utf8)).isEmpty)
         store.apply(found)
@@ -188,6 +190,17 @@ enum SelfTest {
         pad[53] = 0x17
         pad[30] = 0x1B
         check("PS5 手柄 75% 正在充电，PS4 手柄充满", V.parseDualSense(pad) == level(75, true) && V.parseDualShock4(pad) == level(100, true))
+        check("华硕鼠标：Harpe Ace 80% 在充电，老款 Keris 3 格 = 75%，出错时不用", V.parseAsusMouse(frame("0312070000500000000001"), 5, 1) == level(80, true)
+            && V.parseAsusMouse(frame("0012070000030000000000"), 5, 25) == level(75, false) && V.parseAsusMouse(frame("00FFAA0000500000000000"), 5, 1) == nil
+            && V.asusMice[0x1ACE] != nil && V.asusMice[0x1847] == nil)
+        check("华硕真无线耳机：左 60 右 70 盒 90", V.asusBuds(60, 70, 90, 0)?.percent == 60 && V.asusBuds(60, 70, 90, 0)?.parts == [60, 70, 90] && V.asusBuds(0, 70, 90, 1)?.charging == true)
+        let g733 = V.logitechHeadsets[0x0AB5]!
+        let g733Level = V.parseLogitechHeadset(frame("11FF080A0F0A03"), g733)
+        check("罗技 G733：3850 mV 约 60%，在充电；关机时不显示", g733Level?.percent == 60 && g733Level?.charging == true && g733Level?.approximate == true
+            && V.parseLogitechHeadset(frame("11FF080A000001"), g733) == nil)
+        check("罗技新接收器：报文格式", Array(V.centurionFrame([0x50, 0x23], [0, 1, 0, 3], exact: true)[0..<8]) == [0x50, 0x23, 5, 0, 0, 1, 0, 3]
+            && V.centurionPayload(frame("5023060002110005"), [0x50, 0x23]) == [2, 0x11, 0, 5] && V.parseCenturionBattery([85, 0, 1]) == level(85, true))
+        check("HyperX Cloud Flight：4200 mV 在充电", V.parseCloudFlight(frame("21FF051068")) == level(nil, true) && (V.parseCloudFlight(frame("21FF050F3C"))?.percent ?? 0) > 0)
         print("这台电脑上能读电量的 USB 设备：\(V.readAll().count) 个")
     }
 

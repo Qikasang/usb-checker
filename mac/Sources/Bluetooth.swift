@@ -6,6 +6,8 @@ struct BluetoothDevice: Equatable {
     let address: String
     let kind: DeviceKind
     let percent: Int?
+    /// 左耳、右耳、充电盒分开报电量的耳机（比如 AirPods），三项分别是多少；其他设备为空
+    var parts: [Int?]? = nil
 
     var key: String { "bt:" + (address.isEmpty ? name : address) }
 
@@ -39,10 +41,12 @@ struct BluetoothDevice: Equatable {
             func percent(_ key: String) -> Int? {
                 (info["device_batteryLevel" + key] as? String).flatMap { Int($0.filter(\.isNumber)) }
             }
-            // 左右耳分开报电量的耳机，显示较低的那只
-            let level = percent("Main") ?? [percent("Left"), percent("Right")].compactMap { $0 }.min()
+            // 左右耳分开报电量的耳机：总电量取较低的那只，左、右、盒子也分别显示
+            let buds = [percent("Left"), percent("Right"), percent("Case")]
+            let level = percent("Main") ?? buds[0...1].compactMap { $0 }.min()
             return BluetoothDevice(name: name, address: normalize(info["device_address"] as? String ?? ""),
-                                   kind: kind(info["device_minorType"] as? String ?? ""), percent: level)
+                                   kind: kind(info["device_minorType"] as? String ?? ""), percent: level,
+                                   parts: buds[0...1].contains { $0 != nil } ? buds : nil)
         }.sorted { $0.key < $1.key }
     }
 

@@ -408,7 +408,9 @@ final class Store: ObservableObject {
     private func applySystemBatteries() {
         let levels = Scanner.systemBatteries()
         for device in all {
-            if let percent = levels[device.name] ?? bluetoothOf[device.key]?.percent { device.battery = Battery(percent: percent) }
+            if let percent = levels[device.name] ?? bluetoothOf[device.key]?.percent {
+                device.battery = Battery(percent: percent, parts: levels[device.name] == nil ? bluetoothOf[device.key]?.parts : nil)
+            }
         }
         remindLowBattery()
     }

@@ -30,7 +30,11 @@ final class HidPP {
         IOHIDManagerSetDeviceMatching(manager, match as CFDictionary)
         guard let devices = IOHIDManagerCopyDevices(manager) as? Set<IOHIDDevice> else { return [] }
         var result: [LogiReading] = []
-        for device in devices { result += HidPP().read(device) }
+        for device in devices {
+            // 耳机另外读，见 VendorBattery
+            if let product = IOHIDDeviceGetProperty(device, kIOHIDProductIDKey as CFString) as? NSNumber, VendorBattery.logitechHeadsets[product.intValue] != nil { continue }
+            result += HidPP().read(device)
+        }
         return result
     }
 
@@ -52,8 +56,12 @@ final class HidPP {
         }
 
         // 0xFF = 直接用线连着的设备；1...6 = 接收器上的配对槽位
+        // 有的新接收器自己也会回答 0xFF，但它身上没有电量也报不出名字，这时还要接着问配对槽位
+        var direct: LogiReading?
         if call(channel, 0xFF, 0, 1, [0, 0, 0x5A]) != nil {
-            return [readDevice(channel, location, 0xFF)]
+            let found = readDevice(channel, location, 0xFF)
+            if found.battery.percent != nil || found.battery.charging || found.name != T("罗技设备") { return [found] }
+            direct = found
         }
         var result: [LogiReading] = []
         for index in UInt8(1)...6 {
@@ -63,6 +71,7 @@ final class HidPP {
                 result.append(LogiReading(location: location, index: index, name: name, battery: Battery(percent: nil, online: false)))
             }
         }
+        if result.isEmpty, let direct = direct { return [direct] }
         return result
     }
 

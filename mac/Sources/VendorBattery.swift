@@ -10,6 +10,9 @@ enum VendorBattery {
     struct Level: Equatable {
         var percent: Int?
         var charging: Bool
+        var approximate = false
+        /// 真无线耳机的左耳、右耳、充电盒，0 = 没读到
+        var parts: [Int]? = nil
     }
 
     typealias Report = [UInt8]
@@ -43,7 +46,8 @@ enum VendorBattery {
             guard let model = model, let channel = Channel(device) else { continue }
             let level = model.read(channel, product)
             channel.close()
-            let battery = Battery(percent: level?.percent, charging: level?.charging ?? false, online: level != nil)
+            let battery = Battery(percent: level?.percent, charging: level?.charging ?? false, approximate: level?.approximate ?? false,
+                                  online: level != nil, parts: level?.parts?.map { Optional($0) })
             result[location] = LogiReading(location: location, index: 0, name: nil, battery: battery)
         }
         return Array(result.values)
@@ -56,7 +60,7 @@ enum VendorBattery {
         Model(vendor: vendor, products: products, usagePage: page) { channel, _ in channel.ask(request, parse) }
     }
 
-    private static let models: [Model] = razerModels + mouseModels + steelSeriesModels + headsetModels + padModels
+    private static let models: [Model] = razerModels + mouseModels + steelSeriesModels + headsetModels + padModels + moreModels
 
     private static let razerModels: [Model] = [
         Model(vendor: 0x1532, products: Set(razer.keys)) { channel, product in channel.featureSize == 90 ? readRazer(channel, razer[product] ?? 0) : nil },
@@ -285,6 +289,193 @@ enum VendorBattery {
         return r[0] == 1 && level <= 11 ? Level(percent: min(level * 10 + 5, 100), charging: r[30] & 0x10 != 0) : nil
     }
 
+
+    // MARK: 华硕、罗技耳机、罗技新接收器、HyperX（资料来源见 Windows 版 VendorBattery.More.cs）
+
+    private static let moreModels: [Model] = [
+        Model(vendor: 0x0B05, products: Set(asusMice.keys)) { channel, product in readAsusMouse(channel, product) },
+        Model(vendor: 0x0B05, products: [0x1AFA, 0x1D41, 0x1B84, 0x1AD3], usagePage: 0xFF00) { channel, product in readAsusHeadset(channel, buds: product == 0x1AD3) },
+        Model(vendor: 0x046D, products: Set(logitechHeadsets.keys)) { channel, product in readLogitechHeadset(channel, logitechHeadsets[product]!) },
+        Model(vendor: 0x046D, products: [], usagePage: 0xFFA0) { channel, product in readCenturion(channel, product) },
+        Model(vendor: 0x03F0, products: [0x08BE], usagePage: 0xFF13) { channel, _ in readCloudAlpha2(channel) },
+        simple(0x0951, 0, [0x16C4, 0x1723], [0x21, 0xFF, 0x05] + Report(repeating: 0, count: 17), parseCloudFlight),
+    ]
+
+    /// 带电池的华硕鼠标 → (电量在第几位, 乘几)。老型号报 0 到 4 格。
+    static let asusMice: [Int: (Int, Int)] = {
+        var result: [Int: (Int, Int)] = [:]
+        for pid in [0x18E5, 0x18E3, 0x1906, 0x1908, 0x1960, 0x195E, 0x1A59, 0x1A57, 0x1949, 0x1947, 0x18A0] { result[pid] = (5, 25) }
+        result[0x18B4] = (7, 25) // Strix Carry
+        for pid in [0x1A1A, 0x1A18, 0x1A72, 0x1A70, 0x1B0C, 0x1B0A, 0x197F, 0x197D, 0x1A94, 0x1A92, 0x1B67, 0x1B63, 0x1C69, 0x1B16, 0x1C0C, 0x1D4C,
+                    0x1A68, 0x1A66, 0x1979, 0x1977, 0x19F4, 0x1A8D, 0x1AF5, 0x1AF3, 0x1C57, 0x1C56, 0x1A24, 0x1CD3, 0x1CD5,
+                    0x1ACE, 0x1AD0] { result[pid] = (5, 1) } // 最后两个是 Omni 接收器
+        return result
+    }()
+
+    private static func readAsusMouse(_ channel: Channel, _ product: Int) -> Level? {
+        guard let (at, scale) = asusMice[product] else { return nil }
+        let report: UInt8 = product == 0x1ACE || product == 0x1AD0 ? 3 : 0
+        return channel.ask(pad([report, 0x12, 0x07], report == 0 ? 65 : 64)) { parseAsusMouse($0, at, scale) }
+    }
+
+    static func parseAsusMouse(_ r: Report, _ at: Int, _ scale: Int) -> Level? {
+        r[1] == 0x12 && r[2] == 0x07 ? valid(Int(r[at]) * scale, r[10] > 0) : nil
+    }
+
+    private static func readAsusHeadset(_ channel: Channel, buds: Bool) -> Level? {
+        func echo(_ r: Report, _ command: UInt8) -> Bool { r[0] == 0xCC && r[1] == 0x12 && r[2] == command && !(r[5] == 0xFF && r[6] == 0xAA) }
+        guard let status = channel.ask(pad([0xCC, 0x12, 0x07], 64), { echo($0, 0x07) ? $0 : nil }),
+              let charging = channel.ask(pad([0xCC, 0x12, 0x08], 64), { echo($0, 0x08) ? Int($0[5]) : nil }) else { return nil }
+        if buds { return asusBuds(Int(status[6]), Int(status[7]), Int(status[8]), charging) }
+        return status[6] <= 100 ? valid(Int(status[6]), charging == 1) : nil
+    }
+
+    /// 两只耳机里电量低的那只当总电量；放回盒子里的那只报 0，不算
+    static func asusBuds(_ left: Int, _ right: Int, _ box: Int, _ charging: Int) -> Level? {
+        guard left <= 100, right <= 100, box <= 100 else { return nil }
+        guard var level = valid([left, right].filter { $0 > 0 }.min() ?? 0, charging & 3 != 0) else { return nil }
+        level.parts = [left, right, box]
+        return level
+    }
+
+    struct LogiHeadset {
+        let command: (UInt8, UInt8)
+        let mv: [Int]
+        let pct: [Int]
+    }
+
+    static let logitechHeadsets: [Int: LogiHeadset] = {
+        let steps6 = [100, 50, 30, 20, 5, 0]
+        var result: [Int: LogiHeadset] = [:]
+        result[0x0A66] = LogiHeadset(command: (0x07, 0x01), mv: [4200, 3850, 3790, 3750, 3680, 3330], pct: steps6) // G533
+        result[0x0AC4] = LogiHeadset(command: (0x05, 0x0D), mv: [4175, 3817, 3766, 3730, 3664, 3310], pct: steps6) // G535
+        for pid in [0x0A5C, 0x0A89, 0x0A5B, 0x0A87, 0x0AB5, 0x0AFE, 0x0B1F] { // G633 G635 G933 G935 G733
+            result[pid] = LogiHeadset(command: (0x08, 0x0A), mv: [4100, 3950, 3850, 3750, 3650, 3500, 3300, 3150], pct: [100, 80, 60, 40, 20, 10, 5, 0])
+        }
+        for pid in [0x0AA7, 0x0AAA, 0x0ABA, 0x0AFB, 0x0AFC] { // G PRO、G PRO X
+            result[pid] = LogiHeadset(command: (0x06, 0x0D), mv: [4150, 3830, 3780, 3740, 3670, 3320], pct: steps6)
+        }
+        return result
+    }()
+
+    private static func readLogitechHeadset(_ channel: Channel, _ model: LogiHeadset) -> Level? {
+        channel.ask(pad([0x11, 0xFF, model.command.0, model.command.1], 20)) { parseLogitechHeadset($0, model) }
+    }
+
+    /// 应答：10/11 FF 命令 命令 电压高 电压低 状态（3 = 充电）。耳机关着时电压是 0。
+    static func parseLogitechHeadset(_ r: Report, _ model: LogiHeadset) -> Level? {
+        guard r[0] == 0x10 || r[0] == 0x11, r[1] == 0xFF, r[2] == model.command.0, r[3] == model.command.1 else { return nil }
+        let v = Int(r[4]) << 8 | Int(r[5])
+        guard v >= model.mv.last! else { return nil }
+        var percent = 0
+        if v >= model.mv[0] { percent = model.pct[0] } else {
+            for i in 1..<model.mv.count where v >= model.mv[i] {
+                percent = model.pct[i] + (v - model.mv[i]) * (model.pct[i - 1] - model.pct[i]) / (model.mv[i - 1] - model.mv[i])
+                break
+            }
+        }
+        guard var level = valid(max(1, percent), r[6] == 3) else { return nil }
+        level.approximate = true
+        return level
+    }
+
+    // 罗技新一代接收器（G PRO X 2 / X 3 耳机、G522 等）。格式见 Windows 版
+    static func centurionFrame(_ prefix: Report, _ payload: Report, exact: Bool) -> Report {
+        var frame = Report(repeating: 0, count: 64)
+        frame.replaceSubrange(0..<prefix.count, with: prefix)
+        frame[prefix.count] = UInt8((exact ? payload.count : 64) + 1)
+        let body = payload.prefix(62 - prefix.count)
+        frame.replaceSubrange((prefix.count + 2)..<(prefix.count + 2 + body.count), with: body)
+        return frame
+    }
+
+    static func centurionPayload(_ r: Report, _ prefix: Report) -> Report? {
+        let h = prefix.count
+        guard r.count > h, Array(r[0..<h]) == prefix else { return nil }
+        let length = Int(r[h])
+        guard length > 1, length + h + 1 <= r.count else { return nil }
+        return Array(r[(h + 2)..<(h + 1 + length)])
+    }
+
+    static func parseCenturionBattery(_ d: Report) -> Level? {
+        guard let first = d.first, first <= 100 else { return nil }
+        return valid(Int(first), d.count > 2 && (d[2] == 1 || d[2] == 2))
+    }
+
+    private static func readCenturion(_ channel: Channel, _ product: Int) -> Level? {
+        let prefixes: [Report] = product == 0x0AF7 ? [[0x51]] : [[0x50, 0x23], [0x51]]
+        for prefix in prefixes {
+            if let found = readCenturion(channel, prefix, exact: prefix.count == 2) { return found.online ? found.level : nil }
+            if prefix.count == 1, let legacy = readProX2Legacy(channel) { return legacy }
+        }
+        return nil
+    }
+
+    /// nil = 不是这种接收器；online = false：是，但设备关着
+    private static func readCenturion(_ channel: Channel, _ prefix: Report, exact: Bool) -> (online: Bool, level: Level?)? {
+        let sw: UInt8 = 0x01
+        func direct(_ feature: UInt8, _ function: UInt8, _ args: Report = []) -> Report? {
+            let fs = function & 0xF0 | sw
+            return channel.ask(centurionFrame(prefix, [feature, fs] + args, exact: exact)) { r -> Report? in
+                guard let p = centurionPayload(r, prefix), p.count >= 2, p[0] == feature, p[1] == fs else { return nil }
+                return Array(p.dropFirst(2))
+            }
+        }
+        guard let bridgeLookup = direct(0, 0, [0x00, 0x03]), let bridge = bridgeLookup.first else { return nil }
+        if bridge == 0 {
+            guard let own = direct(0, 0, [0x01, 0x04]), let index = own.first, index != 0 else { return nil }
+            if let b = direct(index, 0) { return (true, parseCenturionBattery(b)) }
+            return (false, nil)
+        }
+        func viaBridge(_ feature: UInt8, _ function: UInt8, _ args: Report = []) -> (offline: Bool, data: Report?) {
+            let sub: Report = [0x00, feature, function & 0xF0 | sw] + args
+            let payload: Report = [bridge, 0x10 | sw, UInt8(sub.count >> 8 & 0x0F), UInt8(sub.count & 0xFF)] + sub
+            let answer: (Bool, Report?)? = channel.ask(centurionFrame(prefix, payload, exact: exact), timeout: 1.5) { r in
+                guard let p = centurionPayload(r, prefix), p.count >= 2, p[0] == bridge else { return nil }
+                if p[1] == 0x00, p.count >= 4, p[3] == 0 { return (true, nil) } // 设备断开了
+                guard p[1] == 0x10, p.count >= 7, p[4] == 0, p[5] == feature || (p[5] == 0xFF && p[6] == feature) else { return nil }
+                return (false, p[5] == 0xFF ? nil : Array(p.dropFirst(7)))
+            }
+            return answer.map { (offline: $0.0, data: $0.1) } ?? (offline: true, data: nil)
+        }
+        let lookup = viaBridge(0, 0, [0x01, 0x04])
+        guard !lookup.offline, let index = lookup.data?.first else { return (false, nil) }
+        if index == 0 { return nil }
+        if let data = viaBridge(index, 0).data { return (true, parseCenturionBattery(data)) }
+        return (false, nil)
+    }
+
+    private static func readProX2Legacy(_ channel: Channel) -> Level? {
+        let request = pad([0x51, 0x08, 0, 0x03, 0x1A, 0, 0x03, 0, 0x04, 0x0A], 64)
+        return channel.ask(request) { r -> Level?? in
+            guard r[0] == 0x51 else { return nil }
+            if r[1] == 0x05 && r[6] == 0 { return .some(nil) } // 关机了
+            guard r[1] == 0x0B, r[8] == 0x04 else { return nil }
+            return .some(r[10] <= 100 ? valid(Int(r[10]), r[12] == 2) : nil)
+        } ?? nil
+    }
+
+    private static func readCloudAlpha2(_ channel: Channel) -> Level? {
+        func ask(_ command: UInt8, _ sub: UInt8) -> Report? {
+            channel.ask(pad([command, sub], 64)) { r in r[0] == command + 1 && r[1] == sub ? r : nil }
+        }
+        guard let link = ask(0x52, 0x01), link[2] != 0, let r = ask(0x50, 0x02), r[2] <= 100 else { return nil } // 耳机没连上底座
+        return valid(Int(r[2]), r[3] == 1)
+    }
+
+    /// 只报电压；高于 4107 mV 说明在充电，这时算不出电量
+    static func parseCloudFlight(_ r: Report) -> Level? {
+        guard r[0] == 0x21 else { return nil }
+        let mv = Int(r[3]) << 8 | Int(r[4])
+        guard (3000...4500).contains(mv) else { return nil }
+        if mv > 0x100B { return Level(percent: nil, charging: true) }
+        let v = Double(mv)
+        let p = 0.00000002547505 * pow(v, 4) - 0.0003900299 * pow(v, 3) + 2.238321 * v * v - 5706.256 * v + 5452299.0
+        guard var level = valid(min(100, max(1, Int(p.rounded()))), false) else { return nil }
+        level.approximate = true
+        return level
+    }
+
     // MARK: 收发
 
     private final class Channel {
@@ -338,11 +529,11 @@ enum VendorBattery {
         }
 
         /// 发一条查询，在收到的报文里找应答。request 为空 = 只听。
-        func ask<Answer>(_ request: Report?, _ parse: (Report) -> Answer?) -> Answer? {
+        func ask<Answer>(_ request: Report?, timeout: TimeInterval = 0.6, _ parse: (Report) -> Answer?) -> Answer? {
             listen()
             inbox.removeAll()
             if let request = request, !set(kIOHIDReportTypeOutput, request) { return nil }
-            let deadline = Date().addingTimeInterval(0.6)
+            let deadline = Date().addingTimeInterval(timeout)
             while Date() < deadline {
                 CFRunLoopRunInMode(Channel.mode, 0.02, true)
                 while !inbox.isEmpty {

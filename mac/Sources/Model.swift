@@ -62,11 +62,18 @@ struct Battery: Equatable {
     var charging = false
     var approximate = false
     var online = true
+    /// 真无线耳机：左耳、右耳、充电盒，0 或空 = 没读到
+    var parts: [Int?]? = nil
 
     var text: String {
         guard online else {
             if let percent = percent { return T("上次 {0}%", percent) }
             return T("离线")
+        }
+        if let parts = parts, parts.contains(where: { ($0 ?? 0) > 0 }) {
+            let labels = ["左 {0}%", "右 {0}%", "盒 {0}%"]
+            let text = zip(labels, parts).compactMap { label, p in (p ?? 0) > 0 ? T(label, p!) : nil }.joined(separator: "  ")
+            return charging ? T("充电中") + "  " + text : text
         }
         guard let percent = percent else { return charging ? T("充电中") : "" }
         return charging ? T("充电 {0}%", percent) : approximate ? T("约 {0}%", percent) : "\(percent)%"

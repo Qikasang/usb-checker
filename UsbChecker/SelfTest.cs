@@ -501,6 +501,22 @@ public partial class MainWindow
         Check("Glorious：60%，休眠时不显示", VendorBattery.ParseGlorious(Frame("00A100020200" + "83003C", 65)) == Lv(60, false) && VendorBattery.ParseGlorious(Frame("00A400020200" + "83003C", 65)) == null);
         var pad = new byte[64]; pad[0] = 1; pad[53] = 0x17; pad[30] = 0x1B;
         Check("PS5 手柄 75% 正在充电，PS4 手柄充满", VendorBattery.ParseDualSense(pad) == Lv(75, true) && VendorBattery.ParseDualShock4(pad) == Lv(100, true));
+        Check("华硕鼠标：Harpe Ace 80% 在充电，老款 Keris 3 格 = 75%，休眠时不显示", VendorBattery.ParseAsusMouse(Frame("0312070000500000000001", 64), 5, 1) == Lv(80, true)
+            && VendorBattery.ParseAsusMouse(Frame("0012070000030000000000", 65), 5, 25) == Lv(75, false) && VendorBattery.ParseAsusMouse(Frame("0012070000000000000000", 65), 5, 1) == null
+            && VendorBattery.ParseAsusMouse(Frame("00FFAA0000500000000000", 65), 5, 1) == null && VendorBattery.AsusMouse(0x1ACE) != null && VendorBattery.AsusMouse(0x1847) == null);
+        Check("华硕真无线耳机：左 60 右 70 盒 90，显示较低的那只", VendorBattery.AsusBuds(60 | 70 << 8 | 90 << 16, 0) is { Percent: 60, Parts: [60, 70, 90] }
+            && VendorBattery.AsusBuds(0 | 70 << 8 | 90 << 16, 1) is { Percent: 70, Charging: true } && MainWindow.PartsText(new[] { 0, 70, 90 }, false) == Lang.T("右 {0}%", 70) + "  " + Lang.T("盒 {0}%", 90));
+        var g733 = VendorBattery.LogitechHeadset(0x0AB5)!.Value;
+        Check("罗技 G733：3850 mV 约 60%，充电状态 3，关机时电压 0", VendorBattery.ParseLogitechHeadset(Frame("11FF080A0F0A03", 20), g733.A, g733.B, g733.Mv, g733.Pct) is { Percent: 60, Charging: true, Approximate: true }
+            && VendorBattery.ParseLogitechHeadset(Frame("11FF080A000001", 20), g733.A, g733.B, g733.Mv, g733.Pct) == null
+            && VendorBattery.ParseLogitechHeadset(Frame("11FF070A0F0A01", 20), g733.A, g733.B, g733.Mv, g733.Pct) == null);
+        var x3 = new byte[] { 0x50, 0x23 };
+        Check("罗技新接收器：报文格式和 HeadsetControl 一致", Convert.ToHexString(VendorBattery.CenturionFrame(x3, new byte[] { 0, 1, 0, 3 }, true))[..16] == "5023050000010003"
+            && VendorBattery.CenturionFrame(new byte[] { 0x51 }, new byte[] { 0, 1 }, false)[1] == 65
+            && VendorBattery.CenturionPayload(Frame("5023060002110005", 64), x3) is [0x02, 0x11, 0x00, 0x05] && VendorBattery.CenturionPayload(Frame("5123060002110005", 64), x3) == null);
+        Check("罗技新接收器：电量 85% 在充电", VendorBattery.ParseCenturionBattery(new byte[] { 85, 0, 1 }) == Lv(85, true) && VendorBattery.ParseCenturionBattery(new byte[] { 0xFF }) == null);
+        Check("HyperX Cloud Flight：3900 mV 有电量，4200 mV 在充电", VendorBattery.ParseCloudFlight(Frame("21FF050F3C", 20)) is { Percent: > 0, Charging: false }
+            && VendorBattery.ParseCloudFlight(Frame("21FF051068", 20)) is { Percent: null, Charging: true });
 
         // 硬盘传输：用假的读写速度检查，不动真的硬盘
         const long MB = 1 << 20, GB = 1 << 30;
