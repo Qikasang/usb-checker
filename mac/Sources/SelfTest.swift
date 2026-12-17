@@ -202,6 +202,8 @@ enum SelfTest {
             && V.centurionPayload(frame("5023050002110005"), [0x50, 0x23]) == [2, 0x11, 0, 5] && V.parseCenturionBattery([85, 0, 1]) == level(85, true))
         check("华硕键盘：Falchion 看第 11 位，Azoth 看第 6 位", V.parseAsusKeyboard(frame("00120100000008000001005A"), 11) == level(90, true)
             && V.parseAsusKeyboard(frame("00120100000040"), 6) == level(64, false))
+        let v3 = frame("4D010010000900003738314000000000000001014B")
+        check("迈从新一代（A7 V3 Pro）：75% 在充电", V.parseMchoseV3(v3) == level(75, true) && V.parseMchoseV3(frame("4D01001000090000373899400000000000000101 4B".replacingOccurrences(of: " ", with: ""))) == nil)
         check("飞智：带不带报文号都认", V.parseFlydigi(frame("5AA501000000000000000003"), 20) == level(60, false)
             && V.parseFlydigi(frame("035AA501000000000000000013"), 10) == level(30, true) && V.parseFlydigi(frame("5AA502000000000000000003"), 20) == nil)
         check("HyperX Cloud Flight：4200 mV 在充电", V.parseCloudFlight(frame("21FF051068")) == level(nil, true) && (V.parseCloudFlight(frame("21FF050F3C"))?.percent ?? 0) > 0)

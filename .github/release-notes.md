@@ -13,6 +13,7 @@ See what is on every USB port, live: link speed, polling rate, traffic, battery 
 - 罗技耳机电量：G533、G535、G633、G635、G733、G933、G935、G PRO / PRO X、PRO X 2、PRO X 3、G522；也支持罗技新一代接收器，GPW5 Ultra 等新款设备如果用的是这种接收器也能读到
 - HyperX Cloud Alpha 2 无线、Cloud Flight 的电量
 - 华硕 ROG 键盘电量：Azoth 系列、Falchion、Falchion RX、Claymore II、Strix Scope II 96 无线、Strix Scope RX TKL 无线
+- 迈从鼠标：新增 A7 V3 全系列、A5 V3、K5、K7 V2、R7、V7、G3 V3 等新一代型号，以及 M7、L7 和老固件的 A7、AX5
 - 飞智手柄电量：Vader 4 / 5、Apex 4 / 5 / 6（接收器或插线）
 - 读电量更快：几个设备同时读，一个设备休眠不再拖慢其他设备
 - Mac：以上功能都有，迈从、ATK、VXE、VGN 的电量也支持了；AirPods 等蓝牙耳机分别显示左耳、右耳和充电盒电量
@@ -23,6 +24,7 @@ See what is on every USB port, live: link speed, polling rate, traffic, battery 
 - Battery level for Logitech headsets: G533, G535, G633, G635, G733, G933, G935, G PRO / PRO X, PRO X 2, PRO X 3 and G522, plus Logitech's newest receiver type, which newer devices such as the GPW5 Ultra may use
 - Battery level for HyperX Cloud Alpha 2 Wireless and Cloud Flight
 - Battery level for ASUS ROG keyboards: Azoth series, Falchion, Falchion RX, Claymore II, Strix Scope II 96 Wireless, Strix Scope RX TKL Wireless
+- MCHOSE mice: added the new generation (A7 V3 series, A5 V3, K5, K7 V2, R7, V7, G3 V3) plus M7, L7 and older A7 / AX5 firmware
 - Battery level for Flydigi controllers: Vader 4 / 5, Apex 4 / 5 / 6 (receiver or cable)
 - Faster battery reading: devices are read at the same time, so a sleeping device no longer slows down the others
 - Mac: all of the above, plus battery level for MCHOSE, ATK, VXE and VGN; AirPods and other Bluetooth earbuds show left, right and case separately
@@ -33,14 +35,15 @@ See what is on every USB port, live: link speed, polling rate, traffic, battery 
 - Logicoolヘッドセットのバッテリー残量：G533、G535、G633、G635、G733、G933、G935、G PRO / PRO X、PRO X 2、PRO X 3、G522。Logicoolの新しいタイプのレシーバーにも対応し、GPW5 Ultraなどの新機種がこれを使っていれば読み取れます
 - HyperX Cloud Alpha 2 Wireless、Cloud Flightのバッテリー残量
 - ASUS ROGキーボードのバッテリー残量：Azothシリーズ、Falchion、Falchion RX、Claymore II、Strix Scope II 96 Wireless、Strix Scope RX TKL Wireless
+- MCHOSEマウス：新世代（A7 V3シリーズ、A5 V3、K5、K7 V2、R7、V7、G3 V3）と、M7、L7、旧ファームウェアのA7・AX5に対応
 - Flydigiコントローラーのバッテリー残量：Vader 4 / 5、Apex 4 / 5 / 6（レシーバーまたはケーブル接続）
 - バッテリー残量の読み取りを高速化：複数のデバイスを同時に読むので、スリープ中のデバイスが他を遅らせなくなりました
 - Mac：上記のすべてに加え、MCHOSE、ATK、VXE、VGNのバッテリー残量にも対応しました。AirPodsなどのBluetoothイヤホンは左、右、ケースを別々に表示します
 
 **下载 / Download / ダウンロード**
 
-- **Windows 10 / 11**：UsbChecker-Windows-0.16.0.zip
-- **macOS 13+**：UsbChecker-Mac-0.16.0.zip（测试版 / beta / ベータ版）
+- **Windows 10 / 11**：UsbChecker-Windows-0.16.1.zip
+- **macOS 13+**：UsbChecker-Mac-0.16.1.zip（测试版 / beta / ベータ版）
 - UsbChecker-Windows.zip：内容相同，给旧版的软件内更新用 / same app, used by older versions to update themselves / 内容は同じです。旧バージョンのアプリ内更新用です
 
 第一次打开时系统会提醒，处理方法见仓库首页的说明。

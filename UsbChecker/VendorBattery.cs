@@ -26,12 +26,22 @@ internal static partial class VendorBattery
     {
         0x1000, 0x1001, 0x1009, 0x100A, 0x100B, 0x100C, 0x1020, 0x1021, // 接收器
         0x4010, 0x4011, 0x4015, 0x4016, 0x4018, 0x4019, 0x4021, 0x4023, 0x4110, 0x4150, // 插线
+        0x0010, 0x0011, 0x0020, 0x0030, 0x0031, 0x0070, 0x00A1, 0x00B0, 0x00B1, 0x00C0, 0x1101, // A7、M7、L7、AX5 V2、A5 V2 的老固件
+    };
+
+    /// <summary>迈从新一代（V3 系列、K5、K7 V2、R7、V7、G3 V3）：插线时的型号号，加上接收器。</summary>
+    internal static readonly int[] MchoseV3 =
+    {
+        0x4026, 0x4027, 0x4028, 0x4029, 0x402A, 0x4030, 0x4031, 0x4032, 0x4033, 0x4034, 0x4035, 0x4036, 0x4037, 0x4038,
+        0x403A, 0x403B, 0x403C, 0x403D, 0x403E, 0x403F, 0x4040,
+        0x1014, 0x1016, 0x1018, 0x101C, 0x101D, // 接收器
     };
     static readonly int[] MchoseA5 = { 0xF013, 0xF015, 0xF017, 0xF019, 0xF022, 0xF024, 0xF026 };
 
     static readonly Protocol[] Protocols =
     {
         new((vid, pid, c) => vid is 0x3837 or 0x5253 && MchoseA7.Contains(pid) && c.UsagePage is 0xFF01 or 0xFF0B && c.FeatureLength >= 21, ReadMchoseA7),
+        new((vid, pid, c) => vid == 0x3837 && MchoseV3.Contains(pid) && c is { InputLength: >= 23 and <= 512, OutputLength: >= 64 and <= 512 }, ReadMchoseV3),
         new((vid, pid, c) => vid == 0x2023 && MchoseA5.Contains(pid) && c.UsagePage == 0xFFFF && c.FeatureLength == 65, ReadMchoseA5),
         new((vid, pid, c) => vid == 0x3554 && pid == 0xFA09 && c is { UsagePage: 0xFF02, InputLength: 20, OutputLength: 20 }, ReadCompxKeyboard),
         new((vid, _, c) => vid is 0x373B or 0x3554 && c is { UsagePage: 0xFF02, InputLength: 17, OutputLength: 17 }, ReadCompxMouse),
@@ -98,6 +108,33 @@ internal static partial class VendorBattery
         if (r[0] != 0x11 || At(1) != 0x06 || (At(2) | At(3) << 8) is not (0x3837 or 0x5253)) return null;
         bool linked = (At(10) & 8) != 0;
         return linked ? Valid(At(11), At(12) == 1) : null;
+    }
+
+    /// <summary>新一代：4D 01 01 00 00 09 00 00 08 查状态。应答里第 8 位起是厂商号、型号号，第 19 位充电状态，第 20 位电量。</summary>
+    static async Task<Level?> ReadMchoseV3(string path, HidCaps caps)
+    {
+        using var ch = new HidChannel(path, caps);
+        var r = await ch.Ask(new byte[] { 0x4D, 1, 1, 0, 0, 9, 0, 0, 8 }, m => ParseMchoseV3(m) != null || IsMchoseV3Reply(m), 1500).ConfigureAwait(false);
+        return r == null ? null : ParseMchoseV3(r);
+    }
+
+    static bool IsMchoseV3Reply(byte[] r) => r[0] == 0x4D && r[1] == 1 && r[4] == 0 && r[5] == 9 && r[6] == 0 && r[7] == 0;
+
+    internal static Level? ParseMchoseV3(byte[] r)
+    {
+        if (r.Length < 22 || !IsMchoseV3Reply(r)) return null;
+        int length = r[3];
+        if (length < 14 || length > r.Length - 8) return null;
+        if ((r[2] & 1) != 0) // 带校验
+        {
+            if (r.Length <= 8 + length) return null;
+            byte sum = 0;
+            for (int i = 2; i < 8 + length; i++) sum ^= r[i];
+            if (sum != r[8 + length]) return null;
+        }
+        int vid = r[8] | r[9] << 8, model = r[10] | r[11] << 8;
+        if (vid is not (0x3837 or 0x5253) || !MchoseV3.Contains(model) || r[20] > 100) return null;
+        return r[19] == 2 ? new(r[20] > 0 ? r[20] : 100, true) : Valid(r[20], r[19] == 1); // 鼠标没连上时电量和状态都是 0
     }
 
     static Task<Level?> ReadMchoseA5(string path, HidCaps caps) => ReadFeature83(path, caps, ParseMchoseA5);

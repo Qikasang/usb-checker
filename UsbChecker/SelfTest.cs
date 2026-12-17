@@ -517,6 +517,10 @@ public partial class MainWindow
         Check("罗技新接收器：电量 85% 在充电", VendorBattery.ParseCenturionBattery(new byte[] { 85, 0, 1 }) == Lv(85, true) && VendorBattery.ParseCenturionBattery(new byte[] { 0xFF }) == null);
         Check("华硕键盘：Falchion 看第 11 位，Azoth 看第 6 位", VendorBattery.ParseAsusKeyboard(Frame("0012010000000800000100" + "5A", 65), 11) == Lv(90, true)
             && VendorBattery.ParseAsusKeyboard(Frame("00120100000040", 65), 6) == Lv(64, false) && VendorBattery.ParseAsusKeyboard(Frame("00120200000040", 65), 6) == null);
+        var v3 = new byte[64]; Convert.FromHexString("4D010010000900003738314000000000000001014B").CopyTo(v3, 0);
+        Check("迈从新一代（A7 V3 Pro）：75% 在充电，没连上时不显示", VendorBattery.ParseMchoseV3(v3) == Lv(75, true)
+            && VendorBattery.ParseMchoseV3(v3.Select((b, i) => i is 19 or 20 or 18 ? (byte)0 : b).ToArray()) == null
+            && VendorBattery.ParseMchoseV3(v3.Select((b, i) => i == 10 ? (byte)0x99 : b).ToArray()) == null);
         Check("飞智：带不带报文号都认，3 格 = 60%，Apex 6 一格 10%", VendorBattery.ParseFlydigi(Frame("5AA501000000000000000003", 64), 20) == Lv(60, false)
             && VendorBattery.ParseFlydigi(Frame("035AA501000000000000000013", 64), 10) == Lv(30, true) && VendorBattery.ParseFlydigi(Frame("5AA501000000000000000020", 64), 20) == Lv(100, true)
             && VendorBattery.ParseFlydigi(Frame("5AA502000000000000000003", 64), 20) == null);

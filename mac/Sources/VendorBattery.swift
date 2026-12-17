@@ -69,6 +69,9 @@ enum VendorBattery {
     private static let mouseModels: [Model] = [
         Model(vendor: 0x258A, products: [0x2011, 0x2012, 0x2013, 0x2014, 0x2022, 0x2023, 0x2024, 0x2025]) { channel, _ in readFeature83(channel, parseGlorious) },
         Model(vendor: 0x3837, products: mchoseA7) { channel, _ in readMchoseA7(channel) },
+        Model(vendor: 0x3837, products: mchoseV3) { channel, _ in
+            channel.ask(pad([0x4D, 1, 1, 0, 0, 9, 0, 0, 8], 64), timeout: 1.5) { parseMchoseV3($0) }
+        },
         Model(vendor: 0x5253, products: mchoseA7) { channel, _ in readMchoseA7(channel) },
         Model(vendor: 0x2023, products: [0xF013, 0xF015, 0xF017, 0xF019, 0xF022, 0xF024, 0xF026], usagePage: 0xFFFF) { channel, _ in readFeature83(channel, parseMchoseA5) },
         // Compx：键盘接收器，以及 ATK、VXE、VGN 等鼠标
@@ -171,7 +174,8 @@ enum VendorBattery {
     // MARK: 迈从、Glorious、Compx
 
     private static let mchoseA7: Set<Int> = [0x1000, 0x1001, 0x1009, 0x100A, 0x100B, 0x100C, 0x1020, 0x1021,
-                                             0x4010, 0x4011, 0x4015, 0x4016, 0x4018, 0x4019, 0x4021, 0x4023, 0x4110, 0x4150]
+                                             0x4010, 0x4011, 0x4015, 0x4016, 0x4018, 0x4019, 0x4021, 0x4023, 0x4110, 0x4150,
+                                             0x0010, 0x0011, 0x0020, 0x0030, 0x0031, 0x0070, 0x00A1, 0x00B0, 0x00B1, 0x00C0, 0x1101]
 
     /// 请求和应答除了开头的报文号，每个字节都取反
     private static func readMchoseA7(_ channel: Channel) -> Level? {
@@ -200,6 +204,24 @@ enum VendorBattery {
             if let r = channel.getFeature(0, 65), let found = parse(r) { return found }
         }
         return nil
+    }
+
+    /// 迈从新一代（V3 系列、K5、K7 V2、R7、V7、G3 V3）：插线时的型号号，加上接收器
+    static let mchoseV3: Set<Int> = [0x4026, 0x4027, 0x4028, 0x4029, 0x402A, 0x4030, 0x4031, 0x4032, 0x4033, 0x4034, 0x4035, 0x4036, 0x4037, 0x4038,
+                                     0x403A, 0x403B, 0x403C, 0x403D, 0x403E, 0x403F, 0x4040, 0x1014, 0x1016, 0x1018, 0x101C, 0x101D]
+
+    /// 应答 4D 01 … 09：第 8 位起是厂商号、型号号，第 19 位充电状态，第 20 位电量
+    static func parseMchoseV3(_ r: Report) -> Level? {
+        guard r.count >= 22, r[0] == 0x4D, r[1] == 1, r[4] == 0, r[5] == 9, r[6] == 0, r[7] == 0 else { return nil }
+        let length = Int(r[3])
+        guard length >= 14, length <= r.count - 8 else { return nil }
+        if r[2] & 1 != 0 {
+            guard r.count > 8 + length, r[2..<(8 + length)].reduce(0, ^) == r[8 + length] else { return nil }
+        }
+        let vid = Int(r[8]) | Int(r[9]) << 8, model = Int(r[10]) | Int(r[11]) << 8
+        guard vid == 0x3837 || vid == 0x5253, mchoseV3.contains(model), r[20] <= 100 else { return nil }
+        if r[19] == 2 { return Level(percent: r[20] > 0 ? Int(r[20]) : 100, charging: true) }
+        return valid(Int(r[20]), r[19] == 1) // 鼠标没连上时电量和状态都是 0
     }
 
     static func parseMchoseA5(_ r: Report) -> Level? { r[6] == 0x83 ? valid(Int(r[8]), r[7] == 1) : nil }
