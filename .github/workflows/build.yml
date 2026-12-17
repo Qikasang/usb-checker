@@ -109,9 +109,10 @@ jobs:
             selftest.log
             selftest
 
-  # 推送 v 开头的标签后直接公开发布。发布前先改好 .github/release-notes.md
+  # 推送 v 开头的标签后直接公开发布；主分支上的版本号还没发布过时也自动发布（会顺便建好标签）。
+  # 发布前先改好 .github/release-notes.md
   release:
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: startsWith(github.ref, 'refs/tags/v') || (github.ref == 'refs/heads/main' && github.event_name == 'push')
     needs: [windows, mac]
     runs-on: ubuntu-latest
     permissions:
@@ -122,7 +123,12 @@ jobs:
         with:
           pattern: UsbChecker-*
           merge-multiple: true
-      - run: gh release create "$TAG" "UsbChecker-Windows-${TAG#v}.zip" "UsbChecker-Mac-${TAG#v}.zip" UsbChecker-Windows.zip --repo "$GITHUB_REPOSITORY" --title "USB Checker $TAG" --notes-file .github/release-notes.md
+      - run: |
+          if [ "$GITHUB_REF_TYPE" != tag ]; then
+            TAG="v$(grep -oP '(?<=<Version>)[^<]+' UsbChecker/UsbChecker.csproj)"
+            if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then echo "$TAG 已经发布过"; exit 0; fi
+          fi
+          gh release create "$TAG" "UsbChecker-Windows-${TAG#v}.zip" "UsbChecker-Mac-${TAG#v}.zip" UsbChecker-Windows.zip --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "USB Checker $TAG" --notes-file .github/release-notes.md
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
