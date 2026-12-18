@@ -3,9 +3,10 @@ import IOKit
 import IOKit.hid
 
 struct LogiReading {
-    let location: UInt32
+    /// 对应 Device.key："usb:<location>" 或 "hid:<product>"
+    let deviceKey: String
     let index: UInt8
-    /// 空 = 沿用 USB 设备名
+    /// 空 = 沿用设备原名
     var name: String?
     var battery: Battery
 }
@@ -18,16 +19,23 @@ final class HidPP {
 
     private final class Channel {
         let device: IOHIDDevice
+        let longOnly: Bool
         let buffer = UnsafeMutablePointer<UInt8>.allocate(capacity: 64)
         var inbox: [[UInt8]] = []
-        init(_ device: IOHIDDevice) { self.device = device }
+        init(_ device: IOHIDDevice, longOnly: Bool) {
+            self.device = device
+            self.longOnly = longOnly
+        }
         deinit { buffer.deallocate() }
     }
 
     static func readAll() -> [LogiReading] {
         let manager = IOHIDManagerCreate(kCFAllocatorDefault, IOOptionBits(kIOHIDOptionsTypeNone))
-        let match: [String: Any] = [kIOHIDVendorIDKey: 0x046D, kIOHIDDeviceUsagePageKey: 0xFF00]
-        IOHIDManagerSetDeviceMatching(manager, match as CFDictionary)
+        let matches: [[String: Any]] = [
+            [kIOHIDVendorIDKey: 0x046D, kIOHIDDeviceUsagePageKey: 0xFF00],
+            [kIOHIDVendorIDKey: 0x046D, kIOHIDDeviceUsagePageKey: 0xFF43],
+        ]
+        IOHIDManagerSetDeviceMatchingMultiple(manager, matches as CFArray)
         guard let devices = IOHIDManagerCopyDevices(manager) as? Set<IOHIDDevice> else { return [] }
         var result: [LogiReading] = []
         for device in devices {
@@ -39,15 +47,25 @@ final class HidPP {
     }
 
     private func read(_ device: IOHIDDevice) -> [LogiReading] {
-        guard let loc = IOHIDDeviceGetProperty(device, kIOHIDLocationIDKey as CFString) as? NSNumber,
-              IOHIDDeviceOpen(device, IOOptionBits(kIOHIDOptionsTypeNone)) == kIOReturnSuccess else { return [] }
-        let location = loc.uint32Value
-        let channel = Channel(device)
+        let transport = IOHIDDeviceGetProperty(device, kIOHIDTransportKey as CFString) as? String ?? ""
+        let isBluetooth = transport.hasPrefix("Bluetooth")
+        let deviceKey: String
+        if isBluetooth {
+            guard let product = IOHIDDeviceGetProperty(device, kIOHIDProductKey as CFString) as? String, !product.isEmpty else { return [] }
+            deviceKey = "hid:\(product)"
+        } else {
+            guard let loc = IOHIDDeviceGetProperty(device, kIOHIDLocationIDKey as CFString) as? NSNumber else { return [] }
+            deviceKey = "usb:\(loc.uint32Value)"
+        }
+        guard IOHIDDeviceOpen(device, IOOptionBits(kIOHIDOptionsTypeNone)) == kIOReturnSuccess else { return [] }
+        let channel = Channel(device, longOnly: isBluetooth)
         let context = Unmanaged.passUnretained(channel).toOpaque()
-        IOHIDDeviceRegisterInputReportCallback(device, channel.buffer, 64, { context, _, _, _, _, report, length in
-            guard let context = context, length >= 7 else { return }
+        IOHIDDeviceRegisterInputReportCallback(device, channel.buffer, 64, { context, _, _, _, reportID, report, length in
+            guard let context = context, length > 0 else { return }
+            let raw = Array(UnsafeBufferPointer(start: report, count: Int(length)))
+            guard let full = HidPP.normalizeReport(raw, reportID: reportID) else { return }
             let channel = Unmanaged<Channel>.fromOpaque(context).takeUnretainedValue()
-            channel.inbox.append(Array(UnsafeBufferPointer(start: report, count: Int(length))))
+            channel.inbox.append(full)
         }, context)
         IOHIDDeviceScheduleWithRunLoop(device, CFRunLoopGetCurrent(), HidPP.runMode.rawValue)
         defer {
@@ -55,68 +73,113 @@ final class HidPP {
             IOHIDDeviceClose(device, IOOptionBits(kIOHIDOptionsTypeNone))
         }
 
-        // 0xFF = 直接用线连着的设备；1...6 = 接收器上的配对槽位
+        // 0xFF = 直连设备（有线或 BLE）；1...6 = 接收器上的配对槽位
         // 有的新接收器自己也会回答 0xFF，但它身上没有电量也报不出名字，这时还要接着问配对槽位
         var direct: LogiReading?
         if call(channel, 0xFF, 0, 1, [0, 0, 0x5A]) != nil {
-            let found = readDevice(channel, location, 0xFF)
-            if found.battery.percent != nil || found.battery.charging || found.name != T("罗技设备") { return [found] }
+            let found = readDevice(channel, deviceKey, 0xFF, keepName: !isBluetooth)
+            if isBluetooth || found.battery.percent != nil || found.battery.charging || found.name != T("罗技设备") { return [found] }
             direct = found
+        }
+        if isBluetooth {
+            // 部分 BLE 设备使用 0x00 或 0x01 作为直连索引
+            for dev: UInt8 in [0x00, 0x01] {
+                if call(channel, dev, 0, 1, [0, 0, 0x5A]) != nil {
+                    return [readDevice(channel, deviceKey, dev, keepName: false)]
+                }
+            }
+            return [LogiReading(deviceKey: deviceKey, index: 0xFF, name: nil, battery: Battery(percent: nil, online: false))]
         }
         var result: [LogiReading] = []
         for index in UInt8(1)...6 {
             if call(channel, index, 0, 1, [0, 0, 0x5A]) != nil {
-                result.append(readDevice(channel, location, index))
+                result.append(readDevice(channel, deviceKey, index, keepName: true))
             } else if let name = pairedName(channel, index) {
-                result.append(LogiReading(location: location, index: index, name: name, battery: Battery(percent: nil, online: false)))
+                result.append(LogiReading(deviceKey: deviceKey, index: index, name: name, battery: Battery(percent: nil, online: false)))
             }
         }
         if result.isEmpty, let direct = direct { return [direct] }
         return result
     }
 
-    private func readDevice(_ ch: Channel, _ location: UInt32, _ dev: UInt8) -> LogiReading {
+    private func readDevice(_ ch: Channel, _ deviceKey: String, _ dev: UInt8, keepName: Bool) -> LogiReading {
         func feature(_ id: UInt16) -> UInt8 {
             call(ch, dev, 0, 0, [UInt8(id >> 8), UInt8(id & 0xFF)])?[0] ?? 0
         }
 
-        var name = T("罗技设备")
-        let nameFeature = feature(0x0005)
-        if nameFeature != 0, let length = call(ch, dev, nameFeature, 0, [])?[0] {
-            var bytes: [UInt8] = []
-            while bytes.count < Int(length) {
-                guard let part = call(ch, dev, nameFeature, 1, [UInt8(bytes.count)]) else { break }
-                let chunk = part.prefix(Int(length) - bytes.count).prefix { $0 != 0 }
-                if chunk.isEmpty { break }
-                bytes += chunk
+        var name: String?
+        if keepName {
+            var resolved = T("罗技设备")
+            let nameFeature = feature(0x0005)
+            if nameFeature != 0, let length = call(ch, dev, nameFeature, 0, [])?[0] {
+                var bytes: [UInt8] = []
+                while bytes.count < Int(length) {
+                    guard let part = call(ch, dev, nameFeature, 1, [UInt8(bytes.count)]) else { break }
+                    let chunk = part.prefix(Int(length) - bytes.count).prefix { $0 != 0 }
+                    if chunk.isEmpty { break }
+                    bytes += chunk
+                }
+                if let text = String(bytes: bytes, encoding: .utf8), !text.isEmpty { resolved = text }
             }
-            if let text = String(bytes: bytes, encoding: .utf8), !text.isEmpty { name = text }
+            name = resolved
         }
 
         var battery = Battery()
         let unified = feature(0x1004)
         if unified != 0, let r = call(ch, dev, unified, 1, []) {
+            battery = HidPP.parseBattery(feature: 0x1004, reply: r)
+        } else {
+            let legacy = feature(0x1000)
+            if legacy != 0, let r = call(ch, dev, legacy, 0, []) {
+                battery = HidPP.parseBattery(feature: 0x1000, reply: r)
+            } else {
+                let voltage = feature(0x1001)
+                if voltage != 0, let r = call(ch, dev, voltage, 0, []) {
+                    battery = HidPP.parseBattery(feature: 0x1001, reply: r)
+                }
+            }
+        }
+        return LogiReading(deviceKey: deviceKey, index: dev, name: name, battery: battery)
+    }
+
+    static func parseBattery(feature: UInt16, reply r: [UInt8]) -> Battery {
+        var battery = Battery()
+        switch feature {
+        case 0x1004:
             battery.percent = Int(r[0])
             if r[0] == 0 {
                 battery.approximate = true
                 battery.percent = r[1] & 8 != 0 ? 90 : r[1] & 4 != 0 ? 50 : r[1] & 2 != 0 ? 20 : r[1] & 1 != 0 ? 5 : nil
             }
             battery.charging = r[2] == 1 || r[2] == 2
-            return LogiReading(location: location, index: dev, name: name, battery: battery)
-        }
-        let legacy = feature(0x1000)
-        if legacy != 0, let r = call(ch, dev, legacy, 0, []) {
+        case 0x1000:
             battery.percent = r[0] > 0 ? Int(r[0]) : nil
             battery.charging = [1, 2, 4].contains(r[2])
-            return LogiReading(location: location, index: dev, name: name, battery: battery)
-        }
-        let voltage = feature(0x1001)
-        if voltage != 0, let r = call(ch, dev, voltage, 0, []) {
-            battery.percent = HidPP.percent(millivolts: Int(r[0]) << 8 | Int(r[1]))
+        case 0x1001:
+            battery.percent = percent(millivolts: Int(r[0]) << 8 | Int(r[1]))
             battery.approximate = true
             battery.charging = r[2] & 0x80 != 0
+        default:
+            break
         }
-        return LogiReading(location: location, index: dev, name: name, battery: battery)
+        return battery
+    }
+
+    static func buildMessage(_ body: [UInt8], longOnly: Bool) -> [UInt8] {
+        let short = !longOnly && body.count <= 6
+        var message = [UInt8](repeating: 0, count: short ? 7 : 20)
+        message[0] = short ? 0x10 : 0x11
+        let count = min(body.count, message.count - 1)
+        message.replaceSubrange(1..<(1 + count), with: body.prefix(count))
+        return message
+    }
+
+    /// 过滤复合设备上的普通键鼠报文，并在系统剥离报文号时补回 reportID。
+    static func normalizeReport(_ raw: [UInt8], reportID: UInt32) -> [UInt8]? {
+        let id = UInt8(truncatingIfNeeded: reportID)
+        let full = (id == 0x10 || id == 0x11) && raw.first != id ? [id] + raw : raw
+        guard full.count >= 7, full[0] == 0x10 || full[0] == 0x11 else { return nil }
+        return full
     }
 
     private static func percent(millivolts mv: Int) -> Int {
@@ -131,10 +194,7 @@ final class HidPP {
     // MARK: 收发
 
     private func send(_ ch: Channel, _ body: [UInt8]) -> Bool {
-        let short = body.count <= 6
-        var message = [UInt8](repeating: 0, count: short ? 7 : 20)
-        message[0] = short ? 0x10 : 0x11
-        message.replaceSubrange(1..<(1 + body.count), with: body)
+        let message = HidPP.buildMessage(body, longOnly: ch.longOnly)
         ch.inbox.removeAll()
         return IOHIDDeviceSetReport(ch.device, kIOHIDReportTypeOutput, CFIndex(message[0]), message, message.count) == kIOReturnSuccess
     }

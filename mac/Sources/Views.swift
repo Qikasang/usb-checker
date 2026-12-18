@@ -652,6 +652,110 @@ struct SidebarRow: View {
     }
 }
 
+// MARK: 菜单栏弹窗
+
+/// 点击右上角状态栏图标弹出的设备与电量面板
+struct StatusPopoverView: View {
+    @ObservedObject var store: Store
+    @ObservedObject var settings: AppSettings
+    let openMain: () -> Void
+    let openSidebar: () -> Void
+    let toggleLock: () -> Void
+    let quit: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            header
+            Divider()
+            if store.sidebarDevices.count > 8 {
+                ScrollView { rows }.frame(height: 360)
+            } else {
+                rows
+            }
+            TransferCard(transfer: store.transfer, settings: settings)
+            Divider().padding(.top, 4)
+            footer
+        }
+        .id(settings.language)
+        .padding(8)
+        .frame(width: 290)
+        .foregroundColor(Theme.text)
+        .preferredColorScheme(.dark)
+    }
+
+    private var header: some View {
+        HStack(spacing: 8) {
+            VStack(alignment: .leading, spacing: 1) {
+                Text("USB Checker").font(.system(size: 13, weight: .semibold))
+                if settings.showRate && store.totalRate > 0 {
+                    Text(T("输入 {0} 次/秒", store.totalRate)).font(.system(size: 11)).foregroundColor(Theme.accent)
+                }
+            }
+            Spacer()
+            Button { store.refresh() } label: {
+                Image(systemName: "arrow.clockwise")
+                    .font(.system(size: 12))
+                    .foregroundColor(Theme.muted)
+                    .frame(width: 26, height: 26)
+                    .background(RoundedRectangle(cornerRadius: 7).fill(Theme.card))
+            }
+            .buttonStyle(.plain)
+            .help(T("重新扫描"))
+        }
+        .padding(EdgeInsets(top: 2, leading: 6, bottom: 8, trailing: 4))
+    }
+
+    private var rows: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            if store.sidebarDevices.isEmpty {
+                Text(T("没有要显示的设备，到主窗口的「自定义」里打开"))
+                    .font(.system(size: 12))
+                    .foregroundColor(Theme.muted)
+                    .padding(8)
+            }
+            ForEach(store.sidebarDevices) { device in
+                SidebarRow(device: device, settings: settings)
+            }
+        }
+        .padding(.vertical, 4)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var footer: some View {
+        VStack(spacing: 2) {
+            StatusActionRow(title: T("打开主窗口"), symbol: "macwindow", action: openMain)
+            StatusActionRow(title: T("显示小窗"), symbol: "sidebar.right", action: openSidebar)
+            StatusActionRow(title: T(settings.locked ? "解锁侧边栏" : "锁定侧边栏"), symbol: settings.locked ? "lock.open" : "lock.fill", action: toggleLock)
+            Divider().padding(.vertical, 3)
+            StatusActionRow(title: T("退出"), symbol: "power", action: quit)
+        }
+        .padding(.top, 4)
+    }
+}
+
+private struct StatusActionRow: View {
+    let title: String
+    let symbol: String
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                Image(systemName: symbol).font(.system(size: 12)).foregroundColor(Theme.muted).frame(width: 16)
+                Text(title).font(.system(size: 12.5))
+                Spacer()
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 5)
+            .background(RoundedRectangle(cornerRadius: 7).fill(hovering ? Theme.card : Color.clear))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+    }
+}
+
 /// 拖拽改大小的区域。用 AppKit 视图是因为窗口会在拖动时移动，要按屏幕坐标计算。
 struct ResizeGrip: NSViewRepresentable {
     let settings: AppSettings

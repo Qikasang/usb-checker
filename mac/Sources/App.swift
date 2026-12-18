@@ -104,6 +104,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private var window: MainWindow?
     private var sidebar: SidebarPanel?
     private var statusItem: NSStatusItem?
+    private var statusMenu: NSMenu?
+    private var statusPopover: NSPopover?
     private var languageWatch: AnyCancellable?
 
     override init() {
@@ -146,6 +148,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     private func popLowBattery(_ text: String) {
         guard let button = statusItem?.button else { return }
+        statusPopover?.performClose(nil)
         let popover = NSPopover()
         popover.behavior = .transient
         popover.contentViewController = NSHostingController(rootView: VStack(alignment: .leading, spacing: 4) {
@@ -196,11 +199,62 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     private func buildStatusItem() {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        item.button?.image = NSImage(systemSymbolName: "cable.connector", accessibilityDescription: "USB Checker")
+        if let button = item.button {
+            button.image = NSImage(systemSymbolName: "cable.connector", accessibilityDescription: "USB Checker")
+            button.target = self
+            button.action = #selector(handleStatusClick)
+            button.sendAction(on: [.leftMouseUp, .rightMouseUp])
+        }
         let menu = NSMenu()
         menu.delegate = self
-        item.menu = menu
+        statusMenu = menu
         statusItem = item
+    }
+
+    @objc private func handleStatusClick() {
+        guard let button = statusItem?.button else { return }
+        if NSApp.currentEvent?.type == .rightMouseUp, let menu = statusMenu {
+            statusPopover?.performClose(nil)
+            menu.popUp(positioning: nil, at: NSPoint(x: 0, y: button.bounds.height + 5), in: button)
+            return
+        }
+        toggleStatusPopover()
+    }
+
+    private func toggleStatusPopover() {
+        guard let button = statusItem?.button else { return }
+        if let popover = statusPopover, popover.isShown {
+            popover.performClose(nil)
+            return
+        }
+        let popover = statusPopover ?? makeStatusPopover()
+        statusPopover = popover
+        popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+        popover.contentViewController?.view.window?.makeKey()
+    }
+
+    private func makeStatusPopover() -> NSPopover {
+        let popover = NSPopover()
+        popover.behavior = .transient
+        popover.appearance = NSAppearance(named: .darkAqua)
+        let view = StatusPopoverView(
+            store: store,
+            settings: settings,
+            openMain: { [weak self] in
+                self?.statusPopover?.performClose(nil)
+                self?.showMain()
+            },
+            openSidebar: { [weak self] in
+                self?.statusPopover?.performClose(nil)
+                self?.showSidebar()
+            },
+            toggleLock: { [weak self] in self?.toggleLock() },
+            quit: { NSApp.terminate(nil) }
+        )
+        let host = NSHostingController(rootView: view)
+        host.sizingOptions = [.preferredContentSize]
+        popover.contentViewController = host
+        return popover
     }
 
     /// 每次打开菜单时重写，锁定状态和语言都是最新的
@@ -216,12 +270,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     @objc private func toggleLock() { settings.locked.toggle() }
 
     @objc private func showMain() {
+        statusPopover?.performClose(nil)
         sidebar?.orderOut(nil)
         window?.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
     }
 
     @objc private func showSidebar() {
+        statusPopover?.performClose(nil)
         window?.orderOut(nil)
         sidebar?.showDocked()
     }
@@ -232,7 +288,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         return false
     }
 
-    func windowWillClose(_ notification: Notification) { NSApp.terminate(nil) }
+    /// 点关闭按钮时只隐藏主窗口并留在右上角状态栏，点「退出」或 ⌘Q 才真正退出
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        sender.orderOut(nil)
+        return false
+    }
 }
 
 @main
