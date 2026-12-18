@@ -207,7 +207,9 @@ enum SelfTest {
         check("飞智：带不带报文号都认", V.parseFlydigi(frame("5AA501000000000000000003"), 20) == level(60, false)
             && V.parseFlydigi(frame("035AA501000000000000000013"), 10) == level(30, true) && V.parseFlydigi(frame("5AA502000000000000000003"), 20) == nil)
         check("HyperX Cloud Flight：4200 mV 在充电", V.parseCloudFlight(frame("21FF051068")) == level(nil, true) && (V.parseCloudFlight(frame("21FF050F3C"))?.percent ?? 0) > 0)
-        print("这台电脑上能读电量的 USB 设备：\(V.readAll().count) 个")
+        let hub = BatteryHub.selfCheck()
+        check("Battery Hub 的驱动能读模拟的 MM712：\(hub)", hub == "tabled 77% charging")
+        print("这台电脑上能读电量的 USB 设备：\(V.readAll().count) 个，Battery Hub 驱动：\(BatteryHub.readAll(skipping: []).count) 个")
     }
 
     // MARK: 硬盘传输

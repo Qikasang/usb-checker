@@ -43,6 +43,7 @@
 | 硬盘传输：从哪几块盘写到哪块盘，各自多快 | ✓ | ✓ |
 | 罗技无线设备电量 | ✓ | ✓ |
 | 部分雷蛇、华硕 ROG、赛睿、HyperX、海盗船、Glorious、迈从、ATK、VXE、VGN 键鼠和耳机，以及罗技耳机的电量 | ✓ | ✓ |
+| 另外一百多款键鼠、耳机和手柄的电量（Akko、AULA、黑爵、卓威、雷柏、达尔优、Keychron、NuPhy、INZONE、JBL、Jabra 等，来自 Battery Hub） | ✓ | ✓ |
 | 真无线耳机分别显示左耳、右耳、充电盒电量 | 华硕 Cetra Speed Nova | AirPods 等蓝牙耳机 |
 | PS4、PS5 手柄插线时的电量 | ✓ | ✓ |
 | 低电量时高亮设备，并弹一次通知 | ✓ | ✓ |
@@ -111,3 +112,5 @@ Windows 版排查问题：`UsbChecker.exe --dump <目录>` 会把设备树、窗
 ## 许可证
 
 [MIT](LICENSE) © 2026 petter Q
+
+电量驱动有很多来自 [Battery Hub](https://github.com/battery-hub/battery-hub)（MIT 许可，© 2026 Battery Hub contributors），原样放在 [vendor/battery-hub](vendor/battery-hub)，用 `tools/bundle-battery-hub.py` 更新。

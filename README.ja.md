@@ -43,6 +43,7 @@
 | ドライブ間の転送：どのドライブからどのドライブへ、どのくらいの速度で書き込んでいるか | ✓ | ✓ |
 | ロジクール製ワイヤレス機器のバッテリー残量 | ✓ | ✓ |
 | Razer、ASUS ROG、SteelSeries、HyperX、Corsair、Glorious、MCHOSE、ATK、VXE、VGNの一部のマウス、キーボード、ヘッドセットのバッテリー残量 | ✓ | ✓ |
+| その他100以上のマウス、キーボード、ヘッドセット、コントローラーのバッテリー残量（Akko、AULA、AJAZZ、ZOWIE、Rapoo、Keychron、NuPhy、INZONE、JBL、Jabraなど。Battery Hubより） | ✓ | ✓ |
 | ケーブル接続したPS4、PS5コントローラーのバッテリー残量 | ✓ | ✓ |
 | バッテリー残量が少ないデバイスの強調表示と通知（1回） | ✓ | ✓ |
 | Bluetooth機器のバッテリー残量 | ✓ | ✓ |
@@ -108,3 +109,5 @@ Windows版で問題を調べるには、`UsbChecker.exe --dump <フォルダー>
 ## ライセンス
 
 [MIT](LICENSE) © 2026 petter Q
+
+多くのバッテリードライバーは [Battery Hub](https://github.com/battery-hub/battery-hub)（MITライセンス、© 2026 Battery Hub contributors）のもので、[vendor/battery-hub](vendor/battery-hub) にそのまま置き、`tools/bundle-battery-hub.py` で更新しています。

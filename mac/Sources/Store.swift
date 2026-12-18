@@ -460,7 +460,8 @@ final class Store: ObservableObject {
         readingLogi = true
         lastLogiRead = Date()
         Thread.detachNewThread { [weak self] in
-            let readings = HidPP.readAll() + VendorBattery.readAll()
+            let known = HidPP.readAll() + VendorBattery.readAll()
+            let readings = known + BatteryHub.readAll(skipping: Set(known.map(\.location)))
             DispatchQueue.main.async {
                 guard let self = self else { return }
                 self.readingLogi = false

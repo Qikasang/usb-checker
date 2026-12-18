@@ -40,3 +40,4 @@ Get-Content "$out/selftest/selftest.txt" -Encoding utf8
 $lines = @(Get-Content "$out/selftest/selftest.txt" -Encoding utf8)
 Write-Host "::notice::自检通过 $(@($lines -match 'PASS').Count) 项；开机启动：$($lines -match '开机自动启动')；未通过：$($lines -match 'FAIL')"
 if (-not (Select-String -Path "$out/selftest/selftest.txt" -Pattern 'PASS.*开机自动启动' -Encoding utf8)) { throw '开机自动启动的开关不正常' }
+if (-not (Select-String -Path "$out/selftest/selftest.txt" -Pattern 'PASS.*Battery Hub' -Encoding utf8)) { throw 'Battery Hub 的电量驱动没通过自检' }

@@ -167,7 +167,7 @@ internal static class Kernel
 }
 
 /// <summary>HID 设备的用途和报文长度。</summary>
-internal readonly record struct HidCaps(ushort UsagePage, int InputLength, int OutputLength, int FeatureLength);
+internal readonly record struct HidCaps(ushort UsagePage, int InputLength, int OutputLength, int FeatureLength, ushort Usage = 0);
 
 internal static class Hid
 {
@@ -192,7 +192,17 @@ internal static class Hid
         var caps = new ushort[32]; // HIDP_CAPS：Usage、UsagePage、三种报文的 ReportByteLength……
         int status = HidP_GetCaps(data, caps);
         HidD_FreePreparsedData(data);
-        return status == 0x00110000 ? new(caps[1], caps[2], caps[3], caps[4]) : null; // HIDP_STATUS_SUCCESS
+        return status == 0x00110000 ? new(caps[1], caps[2], caps[3], caps[4], caps[0]) : null; // HIDP_STATUS_SUCCESS
+    }
+
+    [DllImport("hid.dll", CharSet = CharSet.Unicode)] static extern bool HidD_GetProductString(SafeFileHandle h, char[] buffer, int length);
+
+    /// <summary>HID 设备报的产品名，没有时返回空字符串。</summary>
+    public static string GetProduct(string path)
+    {
+        using var h = Kernel.OpenForQuery(path);
+        var buffer = new char[127];
+        return !h.IsInvalid && HidD_GetProductString(h, buffer, buffer.Length * 2) ? new string(buffer).TrimEnd('\0').Trim() : "";
     }
 
     public static SafeFileHandle Open(string path, bool overlapped)

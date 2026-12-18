@@ -43,6 +43,7 @@ The app has no code-signing certificate, so your system will warn you the first 
 | Drive transfers: which drives are writing to which drive, and how fast | ✓ | ✓ |
 | Battery level of Logitech wireless devices | ✓ | ✓ |
 | Battery level of some mice, keyboards and headsets from Razer, ASUS ROG, SteelSeries, HyperX, Corsair, Glorious, MCHOSE, ATK, VXE and VGN | ✓ | ✓ |
+| Battery level of 100+ more mice, keyboards, headsets and controllers (Akko, AULA, AJAZZ, ZOWIE, Rapoo, Keychron, NuPhy, INZONE, JBL, Jabra and more, from Battery Hub) | ✓ | ✓ |
 | Battery level of PS4 and PS5 controllers plugged in by cable | ✓ | ✓ |
 | Highlight devices with a low battery and notify once | ✓ | ✓ |
 | Battery level of Bluetooth devices | ✓ | ✓ |
@@ -108,3 +109,5 @@ Translations live in [lang/strings.json](lang/strings.json) and are shared by bo
 ## License
 
 [MIT](LICENSE) © 2026 petter Q
+
+Many battery drivers come from [Battery Hub](https://github.com/battery-hub/battery-hub) (MIT, © 2026 Battery Hub contributors), kept unchanged in [vendor/battery-hub](vendor/battery-hub) and updated with `tools/bundle-battery-hub.py`.

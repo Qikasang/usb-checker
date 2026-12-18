@@ -11,7 +11,7 @@
     <AssemblyName>UsbChecker</AssemblyName>
     <RootNamespace>UsbChecker</RootNamespace>
     <Product>USB Checker</Product>
-    <Version>0.16.1</Version>
+    <Version>0.17.0</Version>
     <ApplicationIcon>app.ico</ApplicationIcon>
 
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
@@ -39,6 +39,13 @@
   <ItemGroup>
     <Resource Include="app.ico" />
     <EmbeddedResource Include="..\lang\strings.json" LogicalName="strings.json" />
+    <EmbeddedResource Include="..\vendor\battery-hub\runtime.js" LogicalName="battery-hub/runtime.js" />
+    <EmbeddedResource Include="..\vendor\battery-hub\bundle.js" LogicalName="battery-hub/bundle.js" />
+  </ItemGroup>
+
+  <!-- Battery Hub 的电量驱动是 JavaScript，用 Jint 运行（纯 .NET，MIT 许可） -->
+  <ItemGroup>
+    <PackageReference Include="Jint" Version="4.18.2" />
   </ItemGroup>
 
   <ItemGroup Condition="'$(Store)' == 'true'">

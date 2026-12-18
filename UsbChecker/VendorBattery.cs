@@ -59,16 +59,20 @@ internal static partial class VendorBattery
     {
         // 先找出要问的通道，按所属 USB 设备分组。不同设备同时问，休眠的设备要等到超时，不拖慢别的
         var candidates = new List<(string Owner, string Path, HidCaps Caps, Protocol Protocol)>();
+        var others = new List<(string Path, int Vid, int Pid)>(); // 自己没有协议的，再问 Battery Hub 的驱动
         foreach (var path in Hid.GetPaths())
         {
             if (Id(path, "vid_") is not { } vid || Id(path, "pid_") is not { } pid) continue;
-            if (!KnownVendors.Contains(vid)) continue; // 不用为每个通道都去查能力
+            if (!KnownVendors.Contains(vid)) { others.Add((path, vid, pid)); continue; } // 不用为每个通道都去查能力
             if (Hid.GetCaps(path) is not { } caps) continue;
-            if (AllProtocols.FirstOrDefault(p => p.Find(vid, pid, caps)) is not { } protocol) continue;
+            if (AllProtocols.FirstOrDefault(p => p.Find(vid, pid, caps)) is not { } protocol) { others.Add((path, vid, pid)); continue; }
             if (Hid.FindUsbOwner(path) is not { } owner) continue;
             candidates.Add((owner, path, caps, protocol));
         }
-        var readings = await Task.WhenAll(candidates.GroupBy(c => c.Owner, StringComparer.OrdinalIgnoreCase).Select(async group =>
+        var mine = candidates.Select(c => c.Owner).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var hub = FindHubDevices(others, mine);
+
+        var readings = candidates.GroupBy(c => c.Owner, StringComparer.OrdinalIgnoreCase).Select(async group =>
         {
             Level? r = null;
             foreach (var c in group) // 同一个设备的几个通道一个个问，问到就停
@@ -78,8 +82,54 @@ internal static partial class VendorBattery
                 if (r != null) break;
             }
             return new BatteryReading(group.Key, 0, null, r != null, r?.Percent, r?.Charging ?? false, r?.Approximate ?? false, r?.Parts);
-        })).ConfigureAwait(false);
-        return readings.ToList();
+        }).Concat(hub.Select(h => Task.Run(() =>
+        {
+            Level? r = null;
+            try
+            {
+                using var host = new WinHubHost();
+                r = BatteryHubJs.Read(h.Device, h.Driver, host);
+            }
+            catch (Exception) { } // 驱动出错只当没读到，不影响别的设备
+            return new BatteryReading(h.Owner, 0, null, r != null, r?.Percent, r?.Charging ?? false, r?.Approximate ?? false, r?.Parts);
+        })));
+        return (await Task.WhenAll(readings).ConfigureAwait(false)).ToList();
+    }
+
+    /// <summary>上次查过的设备：通道路径连起来 -> Battery Hub 的驱动名（空 = 没有驱动）。查一次要打开每个通道问能力。</summary>
+    static readonly System.Collections.Concurrent.ConcurrentDictionary<string, (string Owner, HubDevice Device, string? Driver)> HubCache = new();
+
+    static List<(string Owner, HubDevice Device, string Driver)> FindHubDevices(List<(string Path, int Vid, int Pid)> paths, HashSet<string> skip)
+    {
+        var found = new List<(string Owner, HubDevice Device, string Driver)>();
+        var byOwner = new Dictionary<string, List<(string Path, int Vid, int Pid)>>(StringComparer.OrdinalIgnoreCase);
+        foreach (var p in paths)
+        {
+            if (Hid.FindUsbOwner(p.Path) is not { } owner || skip.Contains(owner)) continue;
+            if (!byOwner.TryGetValue(owner, out var list)) byOwner[owner] = list = new();
+            list.Add(p);
+        }
+        foreach (var (owner, list) in byOwner)
+        {
+            string key = owner + "|" + string.Join("|", list.Select(p => p.Path).Order(StringComparer.OrdinalIgnoreCase));
+            if (!HubCache.TryGetValue(key, out var entry))
+            {
+                var channels = list.Select(p => (p.Path, Caps: Hid.GetCaps(p.Path))).Where(p => p.Caps != null)
+                    .Select(p => new HubChannel(p.Path, p.Caps!.Value.UsagePage, p.Caps.Value.Usage, Interface(p.Path))).ToList();
+                var device = new HubDevice(list[0].Vid, list[0].Pid, list.Select(p => Hid.GetProduct(p.Path)).FirstOrDefault(n => n != "") ?? "", channels);
+                entry = (owner, device, channels.Count > 0 ? BatteryHubJs.Detect(device) : null);
+                HubCache[key] = entry;
+            }
+            if (entry.Driver != null) found.Add((owner, entry.Device, entry.Driver));
+        }
+        return found;
+    }
+
+    /// <summary>USB 复合设备的接口号（路径里的 mi_03），不是复合设备时为空。</summary>
+    static int? Interface(string path)
+    {
+        int i = path.IndexOf("&mi_", StringComparison.OrdinalIgnoreCase);
+        return i >= 0 && int.TryParse(path.AsSpan(i + 4, 2), System.Globalization.NumberStyles.HexNumber, null, out int n) ? n : null;
     }
 
     /// <summary>请求和应答除了开头的报文号，每个字节都取反。休眠时应答里没有厂商号。</summary>
