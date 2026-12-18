@@ -19,6 +19,11 @@ struct BluetoothDevice: Equatable {
 
     static func normalize(_ address: String) -> String { address.uppercased().filter(\.isHexDigit) }
 
+    /// BLE 设备把 MAC 放在 DeviceAddress，SerialNumber 是硬件序列号；经典蓝牙可能只放在 SerialNumber。
+    static func hidAddress(deviceAddress: String?, serialNumber: String?) -> String? {
+        [deviceAddress, serialNumber].compactMap { $0 }.map(normalize).first { !$0.isEmpty }
+    }
+
     static func readConnected() -> [BluetoothDevice] {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/sbin/system_profiler")
