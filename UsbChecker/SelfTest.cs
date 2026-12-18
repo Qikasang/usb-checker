@@ -90,8 +90,8 @@ public partial class MainWindow
         bool on = AutoStart.Enabled;
         AutoStart.Enabled = false;
         Check("开机自动启动能打开也能关掉", on && !AutoStart.Enabled);
-        string hub = await Task.Run(BatteryHubJs.SelfCheck);
-        Check($"Battery Hub 的驱动能读模拟的 MM712：{hub}", hub == "tabled 77% charging");
+        string hubCheck = await Task.Run(BatteryHubJs.SelfCheck);
+        Check($"Battery Hub 的驱动能读模拟的 MM712：{hubCheck}", hubCheck == "tabled 77% charging");
         if (!_devices.Any(d => d.CanTestPoll))
         {
             t.AppendLine("跳过其余检查：没有接 USB 鼠标"); // GitHub 的编译机上就是这样
