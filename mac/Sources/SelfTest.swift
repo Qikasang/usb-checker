@@ -61,6 +61,9 @@ enum SelfTest {
         store.apply(found)
         check("蓝牙耳机出现在列表里，键盘不重复列", Set(store.others.map(\.name)) == ["EDIFIER", "Buds"])
         check("蓝牙耳机有图标和电量", store.others.allSatisfy { $0.kind == .audio && $0.battery?.percent != nil })
+        check("无线接收器按名称识别，不当作键盘或鼠标", DeviceKind.receiver(named: "2.4G 8K HS Receiver ") == .wireless
+            && DeviceKind.receiver(named: "Logitech USB Receiver") == .wireless && DeviceKind.receiver(named: "USB Keyboard") == nil)
+        check("无线接收器图标系统里存在", NSImage(systemSymbolName: DeviceKind.wireless.symbol, accessibilityDescription: nil) != nil)
         print("这台电脑上的蓝牙设备：\(BluetoothDevice.readConnected().count) 个")
 
         // 低电量
