@@ -2,7 +2,14 @@ import AppKit
 import SwiftUI
 
 enum DeviceKind {
-    case mouse, keyboard, game, audio, storage, camera, bluetooth, printer, hub, other
+    case mouse, keyboard, game, audio, storage, camera, bluetooth, wireless, printer, hub, other
+
+    /// 与 Windows 版一致：名称像无线接收器的设备用无线图标，不按第一个 HID 接口判成键盘/鼠标
+    static func receiver(named name: String) -> DeviceKind? {
+        let name = name.lowercased()
+        let words = ["receiver", "接收器", "dongle", "unifying", "bolt"]
+        return words.contains(where: name.contains) ? .wireless : nil
+    }
 
     var symbol: String {
         switch self {
@@ -13,6 +20,7 @@ enum DeviceKind {
         case .storage: return "externaldrive"
         case .camera: return "camera"
         case .bluetooth: return "dot.radiowaves.left.and.right"
+        case .wireless: return "wifi"
         case .printer: return "printer"
         case .hub: return "point.3.connected.trianglepath.dotted"
         case .other: return "cable.connector"
@@ -26,7 +34,7 @@ enum DeviceKind {
         case .audio: return Color(hex: 0xFF8FB8)
         case .storage: return Color(hex: 0x5BD68A)
         case .camera, .game: return Color(hex: 0xFFB05C)
-        case .printer: return Color(hex: 0x4FD1C5)
+        case .printer, .wireless: return Color(hex: 0x4FD1C5)
         case .hub, .other: return Color(hex: 0x9AA4B8)
         }
     }

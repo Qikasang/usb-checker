@@ -136,7 +136,7 @@ final class Store: ObservableObject {
             mapped[pointer] = device
         }
         for (key, match) in bluetoothOf {
-            if let device = extra[key], device.kind == .other { device.kind = match.kind }
+            if let device = extra[key], match.kind != .bluetooth { device.kind = match.kind }
         }
         // 耳机和音箱不是输入设备，只能从系统的蓝牙列表里知道
         let used = Set(bluetoothOf.values.map(\.key))

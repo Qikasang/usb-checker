@@ -106,6 +106,7 @@ enum Scanner {
                 case 0xE0: kind = .bluetooth
                 default: break
                 }
+                if kind == .other, let receiver = DeviceKind.receiver(named: name) { kind = receiver }
             }
 
             var props = [Prop(key: T("名称"), value: name)]
