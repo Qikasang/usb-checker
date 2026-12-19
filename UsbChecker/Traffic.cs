@@ -11,12 +11,15 @@ internal sealed class Traffic
 {
     /// <summary>只记路径，用时才打开。一直开着句柄会让「安全弹出」失败。</summary>
     sealed class Disk { public required string Key; public required string Path; public required string Model; public required bool Usb; public long Read = -1, Written; }
+    /// <summary>USB 网卡的收发字节数，按接口 LUID 查询。</summary>
+    sealed class Net { public required string Key; public required ulong Luid; public ulong In = ulong.MaxValue, Out; }
     sealed record Endpoint(string Key, IAudioSessionManager2 Sessions, int BytesPerSecond);
 
     static readonly Guid DiskInterface = new("53f56307-b6bf-11d0-94f2-00a0c91efb8b");
     const uint IOCTL_DISK_PERFORMANCE = 0x70020;
 
     readonly List<Disk> _disks = new();
+    readonly List<Net> _net = new();
     readonly List<Endpoint> _audio = new();
     HashSet<string>? _wanted;
     DateTime _built;
@@ -58,6 +61,18 @@ internal sealed class Traffic
             (d.Read, d.Written) = now;
         }
         DiskActivity = activity;
+        foreach (var n in _net)
+        {
+            var row = new MibIfRow2 { InterfaceLuid = n.Luid };
+            if (GetIfEntry2(ref row) != 0) continue;
+            if (n.In != ulong.MaxValue)
+            {
+                long din = row.InOctets >= n.In ? (long)(row.InOctets - n.In) : 0;
+                long dout = row.OutOctets >= n.Out ? (long)(row.OutOctets - n.Out) : 0;
+                Add(n.Key, din + dout);
+            }
+            (n.In, n.Out) = (row.InOctets, row.OutOctets);
+        }
         if (wanted != null || DateTime.UtcNow - _volumesRead > TimeSpan.FromSeconds(5)) ReadVolumes();
         AllDisks = _disks.Where(d => activity.ContainsKey(d.Key))
             .Select(d => new DiskSample(d.Key, d.Model, Math.Max(0, activity[d.Key].Item1), Math.Max(0, activity[d.Key].Item2), Volumes.GetValueOrDefault(d.Key) ?? new())).ToList();
@@ -79,13 +94,71 @@ internal sealed class Traffic
                 if (Cm.GetInterfaceInstanceId(path) is not { } id || Cm.CM_Locate_DevNodeW(out uint dn, id, 0) != Cm.CR_SUCCESS) continue;
                 _disks.Add(new Disk { Key = id, Path = path, Model = Cm.GetString(dn, Keys.FriendlyName) ?? Cm.GetString(dn, Keys.DeviceDesc) ?? id, Usb = _known.Contains(id) });
             }
+            BuildNet();
         }
         foreach (var e in _audio) Marshal.ReleaseComObject(e.Sessions);
         _audio.Clear();
         try { FindAudio(); }
         catch (Exception ex) when (ex is COMException or InvalidCastException) { } // 音频服务没运行
-        Sources = _disks.Where(d => d.Usb).Select(d => d.Key).Concat(_audio.Select(a => a.Key)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        Sources = _disks.Where(d => d.Usb).Select(d => d.Key).Concat(_net.Select(n => n.Key)).Concat(_audio.Select(a => a.Key)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
     }
+
+    /// <summary>找出挂在 USB 上的网卡：接口 GUID 在注册表里对应到设备实例 ID，节点在当前的设备树里才算。</summary>
+    void BuildNet()
+    {
+        _net.Clear();
+        if (GetIfTable2(out var table) != 0 || table == IntPtr.Zero) return;
+        try
+        {
+            unsafe
+            {
+                int count = Marshal.ReadInt32(table);
+                var rows = (MibIfRow2*)((byte*)table + 8); // MIB_IF_TABLE2：NumEntries 4 字节，Table 对齐到 8
+                for (int i = 0; i < count; i++)
+                {
+                    var row = rows[i];
+                    var key = NetOwner(row.InterfaceGuid);
+                    if (key != null && _known.Contains(key)) _net.Add(new Net { Key = key, Luid = row.InterfaceLuid });
+                }
+            }
+        }
+        finally { FreeMibTable(table); }
+    }
+
+    static string? NetOwner(Guid guid)
+    {
+        if (guid == Guid.Empty) return null;
+        using var conn = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(
+            $@"SYSTEM\CurrentControlSet\Control\Network\{{4D36E972-E325-11CE-BFC1-08002BE10318}}\{{{guid:D}}}\Connection");
+        return conn?.GetValue("PnpInstanceId") as string;
+    }
+
+    // ---- 网卡 ----
+
+    [StructLayout(LayoutKind.Sequential)]
+    unsafe struct MibIfRow2
+    {
+        public ulong InterfaceLuid;
+        public uint InterfaceIndex;
+        public Guid InterfaceGuid;
+        public fixed char Alias[257];
+        public fixed char Description[257];
+        public uint PhysicalAddressLength;
+        public fixed byte PhysicalAddress[32];
+        public fixed byte PermanentPhysicalAddress[32];
+        public uint Mtu, Type, TunnelType, MediaType, PhysicalMediumType, AccessType, DirectionType;
+        public byte InterfaceAndOperStatusFlags;
+        public uint OperStatus, AdminStatus, MediaConnectState;
+        public Guid NetworkGuid;
+        public uint ConnectionType;
+        public ulong TransmitLinkSpeed, ReceiveLinkSpeed, InOctets;
+        public ulong InUcastPkts, InNUcastPkts, InDiscards, InErrors, InUnknownProtos, InUcastOctets, InMulticastOctets, InBroadcastOctets;
+        public ulong OutOctets, OutUcastPkts, OutNUcastPkts, OutDiscards, OutErrors, OutUcastOctets, OutMulticastOctets, OutBroadcastOctets, OutQLen;
+    }
+
+    [DllImport("iphlpapi.dll")] static extern uint GetIfTable2(out IntPtr table);
+    [DllImport("iphlpapi.dll")] static extern uint GetIfEntry2(ref MibIfRow2 row);
+    [DllImport("iphlpapi.dll")] static extern void FreeMibTable(IntPtr table);
 
     // ---- 容量 ----
 

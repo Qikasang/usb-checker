@@ -123,7 +123,7 @@
     "没有插卡，或没有能读取的分区。": ["No card inserted, or no readable partition.", "カードが挿入されていないか、読み取れるパーティションがありません。"],
     "没有插卡或没有分区": ["No card or partition", "カードなし"],
     "分流比例": ["Traffic split", "通信量の内訳"],
-    "按键盘鼠标、U 盘和声卡的数据量计算。摄像头、网卡、蓝牙的流量暂时测不到，不计入比例。": ["Based on keyboards, mice, USB drives and audio devices. Cameras, network adapters and Bluetooth cannot be measured yet and are left out.", "キーボード、マウス、USBドライブ、オーディオ機器のデータ量で計算しています。カメラ、ネットワーク、Bluetoothはまだ測定できないため含みません。"],
+    "按键盘鼠标、U 盘、声卡和 USB 网卡的数据量计算。摄像头、蓝牙的流量暂时测不到，不计入比例。": ["Based on keyboards, mice, USB drives, audio devices and USB network adapters. Cameras and Bluetooth cannot be measured yet and are left out.", "キーボード、マウス、USBドライブ、オーディオ機器、USBネットワークアダプターのデータ量で計算しています。カメラ、Bluetoothはまだ測定できないため含みません。"],
     "按键盘鼠标和 U 盘的数据量计算。声卡、摄像头、网卡、蓝牙的流量暂时测不到，不计入比例。": ["Based on keyboards, mice and USB drives. Audio devices, cameras, network adapters and Bluetooth cannot be measured yet and are left out.", "キーボード、マウス、USBドライブのデータ量で計算しています。オーディオ機器、カメラ、ネットワーク、Bluetoothはまだ測定できないため含みません。"],
     "属性": ["Properties", "プロパティ"],
     "传输端点": ["Transfer endpoints", "転送エンドポイント"],
