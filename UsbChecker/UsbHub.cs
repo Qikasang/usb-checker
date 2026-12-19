@@ -103,7 +103,12 @@ internal static class UsbHub
         BitConverter.GetBytes(16u).CopyTo(v2, 4);
         BitConverter.GetBytes(7u).CopyTo(v2, 8); // USB 1.1 | 2.0 | 3.x
         if (Ioctl(h, IOCTL_USB_GET_NODE_CONNECTION_INFORMATION_EX_V2, v2))
-            p.SuperSpeedPlus = (BitConverter.ToUInt32(v2, 12) & 0x4) != 0;
+        {
+            uint flags = BitConverter.ToUInt32(v2, 12);
+            // EX 结构里的 Speed 最高只报到高速 2；实际以超高速或更快运行时，要靠 V2 的标志改判成超高速
+            if ((flags & 0x1) != 0 || (flags & 0x4) != 0) p.Speed = 3;
+            p.SuperSpeedPlus = (flags & 0x4) != 0; // DeviceIsOperatingAtSuperSpeedPlusOrHigher
+        }
 
         var cp = new byte[512];
         BitConverter.GetBytes((uint)port).CopyTo(cp, 0);

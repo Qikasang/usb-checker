@@ -339,7 +339,7 @@
                                         </DataTemplate>
                                     </ItemsControl.ItemTemplate>
                                 </ItemsControl>
-                                <TextBlock Text="{local:T '按键盘鼠标、U 盘和声卡的数据量计算。摄像头、网卡、蓝牙的流量暂时测不到，不计入比例。'}" Foreground="{StaticResource Muted}"
+                                <TextBlock Text="{local:T '按键盘鼠标、U 盘、声卡和 USB 网卡的数据量计算。摄像头、蓝牙的流量暂时测不到，不计入比例。'}" Foreground="{StaticResource Muted}"
                                            FontSize="11.5" TextWrapping="Wrap" Margin="0,8,0,0"/>
                             </StackPanel>
 

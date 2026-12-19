@@ -179,7 +179,7 @@ public partial class MainWindow
         await Task.Delay(300);
         Shot((FrameworkElement)Content, "window-split.png");
         _rateTimer.Start();
-        t.AppendLine("能测流量的设备：" + string.Join("，", _devices.Where(d => d.Measurable).Select(d => d.ShortName)) + "；磁盘/声卡来源：" + string.Join("，", _traffic.Sources));
+        t.AppendLine("能测流量的设备：" + string.Join("，", _devices.Where(d => d.Measurable).Select(d => d.ShortName)) + "；磁盘/声卡/网卡来源：" + string.Join("，", _traffic.Sources));
         _devices.First(d => d.Shown && d.HasSpeed && !d.IsStorage).IsSelected = true; // 硬盘的实例 ID 里有序列号，不放进截图
         await Task.Delay(300);
         Shot((FrameworkElement)Content, "window-detail.png");
