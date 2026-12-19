@@ -6,20 +6,20 @@ See what is on every USB port, live: link speed, polling rate, traffic, battery 
 
 **这一版的改动 / What's new / 変更点**
 
-- 电量支持的设备多了一百多款：直接用上了开源项目 [Battery Hub](https://github.com/battery-hub/battery-hub)（MIT 许可）的电量驱动。新增的品牌有 Akko、Wobkey（雨 75 等）、AULA 狼蛛、AJAZZ 黑爵、ATK 的 NearLink 和 8K 接收器、VGN、MCHOSE 耳机和 G 系列、达尔优、雷柏、Darmoshark、Attack Shark、Delux、Inphic、Redragon、Bloody、CHERRY、Lofree、NuPhy、Keychron、MelGeek、Weikav、ZOWIE 卓威 DW 系列、VAXEE、Ninjutso、Pulsar、G-Wolves、Cooler Master、NZXT、MSI、Glorious Model O 2 / D 2、SONY INZONE、Audeze Maxwell、Turtle Beach、JBL Quantum、Jabra、EPOS、Poly、Astro A50 / A30，以及雷蛇 BlackShark、Kraken V4、Barracuda X 耳机、罗技 G735 / G325 / G321、更多赛睿、HyperX、海盗船型号，8BitDo、GameSir、Steam 手柄等
-- 这些型号大多已经有 Battery Hub 用户在真机上确认过；读不到的话欢迎反馈
-- Mac 也同步支持
-- Battery level for 100+ more devices: USB Checker now runs the battery drivers of the open-source [Battery Hub](https://github.com/battery-hub/battery-hub) (MIT). New brands include Akko, Wobkey, AULA, AJAZZ, ATK NearLink and 8K receivers, VGN, MCHOSE headsets and G series, Dareu, Rapoo, Darmoshark, Attack Shark, Delux, Inphic, Redragon, Bloody, CHERRY, Lofree, NuPhy, Keychron, MelGeek, Weikav, ZOWIE DW, VAXEE, Ninjutso, Pulsar, G-Wolves, Cooler Master, NZXT, MSI, Glorious Model O 2 / D 2, SONY INZONE, Audeze Maxwell, Turtle Beach, JBL Quantum, Jabra, EPOS, Poly, Astro A50 / A30, plus Razer BlackShark, Kraken V4 and Barracuda X headsets, Logitech G735 / G325 / G321, more SteelSeries, HyperX and Corsair models, and 8BitDo, GameSir and Steam controllers
-- Most of these have been confirmed on real hardware by Battery Hub users; please report any that do not show up
-- Also on Mac
-- バッテリー残量の対応機種が100以上増えました：オープンソースの [Battery Hub](https://github.com/battery-hub/battery-hub)（MITライセンス）のバッテリードライバーをそのまま使っています。Akko、Wobkey、AULA、AJAZZ、ATK（NearLink・8Kレシーバー）、VGN、MCHOSEのヘッドセットとGシリーズ、Dareu、Rapoo、Darmoshark、Attack Shark、Delux、Inphic、Redragon、Bloody、CHERRY、Lofree、NuPhy、Keychron、MelGeek、Weikav、ZOWIE DW、VAXEE、Ninjutso、Pulsar、G-Wolves、Cooler Master、NZXT、MSI、Glorious Model O 2 / D 2、SONY INZONE、Audeze Maxwell、Turtle Beach、JBL Quantum、Jabra、EPOS、Poly、Astro A50 / A30、RazerのBlackShark・Kraken V4・Barracuda Xヘッドセット、Logicool G735 / G325 / G321、SteelSeries・HyperX・Corsairの追加モデル、8BitDo・GameSir・Steamコントローラーなど
-- その多くはBattery Hubのユーザーが実機で確認済みです。表示されない場合はお知らせください
-- Macにも対応
+- 修复 0.17.0 的问题：读电量时出错，所有设备（包括罗技）都不显示电量
+- Battery Hub 的驱动改在后台读，再慢也不会拖住其他设备的电量
+- Fixed 0.17.0 showing no battery at all (including Logitech) because battery reading crashed
+- Battery Hub drivers now run in the background and can no longer hold up other devices
+- 0.17.0で、バッテリーの読み取りがエラーになり、すべてのデバイス（Logicoolを含む）の残量が表示されなかった問題を修正
+- Battery Hubのドライバーはバックグラウンドで読み取るようになり、他のデバイスを待たせなくなりました
+
+0.17.0 的新功能：一百多款键鼠、耳机、手柄的电量（来自 [Battery Hub](https://github.com/battery-hub/battery-hub)）。
+New in 0.17.0: battery level for 100+ more mice, keyboards, headsets and controllers (from Battery Hub).
 
 **下载 / Download / ダウンロード**
 
-- **Windows 10 / 11**：UsbChecker-Windows-0.17.0.zip
-- **macOS 13+**：UsbChecker-Mac-0.17.0.zip（测试版 / beta / ベータ版）
+- **Windows 10 / 11**：UsbChecker-Windows-0.17.1.zip
+- **macOS 13+**：UsbChecker-Mac-0.17.1.zip（测试版 / beta / ベータ版）
 - UsbChecker-Windows.zip：内容相同，给旧版的软件内更新用 / same app, used by older versions to update themselves / 内容は同じです。旧バージョンのアプリ内更新用です
 
 第一次打开时系统会提醒，处理方法见仓库首页的说明。

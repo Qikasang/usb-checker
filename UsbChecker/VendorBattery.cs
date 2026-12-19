@@ -47,7 +47,9 @@ internal static partial class VendorBattery
         new((vid, _, c) => vid is 0x373B or 0x3554 && c is { UsagePage: 0xFF02, InputLength: 17, OutputLength: 17 }, ReadCompxMouse),
     };
 
-    static readonly Protocol[] AllProtocols = Protocols.Concat(Brands).Concat(More).ToArray();
+    // 各文件的静态字段初始化先后不定，所以用到时再拼
+    static Protocol[]? _allProtocols;
+    static Protocol[] AllProtocols => _allProtocols ??= Protocols.Concat(Brands).Concat(More).ToArray();
 
     /// <summary>有协议的厂商号。加新厂商时要同步加到这里。</summary>
     internal static readonly HashSet<int> KnownVendors = new()
@@ -70,7 +72,7 @@ internal static partial class VendorBattery
             candidates.Add((owner, path, caps, protocol));
         }
         var mine = candidates.Select(c => c.Owner).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var hub = FindHubDevices(others, mine);
+        RefreshHub(others, mine); // 不等它：Battery Hub 的驱动在后台读，结果下次带上
 
         var readings = candidates.GroupBy(c => c.Owner, StringComparer.OrdinalIgnoreCase).Select(async group =>
         {
@@ -82,18 +84,72 @@ internal static partial class VendorBattery
                 if (r != null) break;
             }
             return new BatteryReading(group.Key, 0, null, r != null, r?.Percent, r?.Charging ?? false, r?.Approximate ?? false, r?.Parts);
-        }).Concat(hub.Select(h => Task.Run(() =>
+        });
+        var list = (await Task.WhenAll(readings).ConfigureAwait(false)).ToList();
+        lock (HubLock) list.AddRange(HubReadings.Values.Where(r => !mine.Contains(r.OwnerKey)));
+        return list;
+    }
+
+    static readonly object HubLock = new();
+    static readonly Dictionary<string, BatteryReading> HubReadings = new(StringComparer.OrdinalIgnoreCase);
+    static int _hubRunning;
+
+    /// <summary>
+    /// 在后台用 Battery Hub 的驱动读一遍，读完存起来。上一遍没读完就不再开始。
+    /// 它出任何错、读得再慢，都不影响自己的协议和罗技的电量。每一遍的情况写进 battery-hub.log，排查问题用。
+    /// </summary>
+    static void RefreshHub(List<(string Path, int Vid, int Pid)> others, HashSet<string> mine)
+    {
+        if (Interlocked.Exchange(ref _hubRunning, 1) == 1) return;
+        _ = Task.Run(async () =>
         {
-            Level? r = null;
+            var log = new System.Text.StringBuilder($"{DateTime.Now:yyyy-MM-dd HH:mm:ss} Battery Hub\n");
             try
             {
-                using var host = new WinHubHost();
-                r = BatteryHubJs.Read(h.Device, h.Driver, host);
+                var hub = FindHubDevices(others, mine);
+                var reads = hub.Select(h => Task.Run(() =>
+                {
+                    var watch = System.Diagnostics.Stopwatch.StartNew();
+                    Level? r = null;
+                    string error = "";
+                    try
+                    {
+                        using var host = new WinHubHost();
+                        r = BatteryHubJs.Read(h.Device, h.Driver, host);
+                    }
+                    catch (Exception ex) { error = ex.GetType().Name + ": " + ex.Message; } // 驱动出错只当没读到
+                    lock (log) log.AppendLine($"  {h.Device.VendorId:X4}:{h.Device.ProductId:X4} {h.Device.Product} [{h.Driver}] {(r == null ? "-" : $"{r.Percent}% {(r.Charging ? "charging" : "")}")} {watch.ElapsedMilliseconds} ms {error}");
+                    return new BatteryReading(h.Owner, 0, null, r != null, r?.Percent, r?.Charging ?? false, r?.Approximate ?? false, r?.Parts);
+                }));
+                var done = Task.WhenAll(reads);
+                if (await Task.WhenAny(done, Task.Delay(30000)).ConfigureAwait(false) == done)
+                {
+                    lock (HubLock)
+                    {
+                        HubReadings.Clear();
+                        foreach (var r in done.Result) HubReadings[r.OwnerKey] = r;
+                    }
+                }
+                else log.AppendLine("  timeout");
             }
-            catch (Exception) { } // 驱动出错只当没读到，不影响别的设备
-            return new BatteryReading(h.Owner, 0, null, r != null, r?.Percent, r?.Charging ?? false, r?.Approximate ?? false, r?.Parts);
-        })));
-        return (await Task.WhenAll(readings).ConfigureAwait(false)).ToList();
+            catch (Exception ex) { log.AppendLine("  " + ex); }
+            finally
+            {
+                WriteHubLog(log.ToString());
+                Volatile.Write(ref _hubRunning, 0);
+            }
+        });
+    }
+
+    static void WriteHubLog(string text)
+    {
+        try
+        {
+            var dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "UsbChecker");
+            Directory.CreateDirectory(dir);
+            File.WriteAllText(Path.Combine(dir, "battery-hub.log"), text);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
     }
 
     /// <summary>上次查过的设备：通道路径连起来 -> Battery Hub 的驱动名（空 = 没有驱动）。查一次要打开每个通道问能力。</summary>
@@ -120,7 +176,9 @@ internal static partial class VendorBattery
                 entry = (owner, device, channels.Count > 0 ? BatteryHubJs.Detect(device) : null);
                 HubCache[key] = entry;
             }
-            if (entry.Driver != null) found.Add((owner, entry.Device, entry.Driver));
+            if (entry.Driver == null) continue;
+            if (entry.Device.VendorId == 0x046D && entry.Driver is not ("tabled" or "logitech-f2")) continue; // 罗技键鼠交给 HidPp
+            found.Add((owner, entry.Device, entry.Driver));
         }
         return found;
     }

@@ -92,6 +92,12 @@ public partial class MainWindow
         Check("开机自动启动能打开也能关掉", on && !AutoStart.Enabled);
         string hubCheck = await Task.Run(BatteryHubJs.SelfCheck);
         Check($"Battery Hub 的驱动能读模拟的 MM712：{hubCheck}", hubCheck == "tabled 77% charging");
+        string readError = await Task.Run(async () =>
+        {
+            try { await VendorBattery.ReadAllAsync(); await HidPp.ReadAllAsync(); return ""; }
+            catch (Exception ex) { return ex.GetType().Name + ": " + ex.Message; }
+        });
+        Check($"读一遍全部电量不出错{(readError == "" ? "" : "：" + readError)}", readError == "");
         if (!_devices.Any(d => d.CanTestPoll))
         {
             t.AppendLine("跳过其余检查：没有接 USB 鼠标"); // GitHub 的编译机上就是这样
